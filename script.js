@@ -14,6 +14,7 @@ const CONFIG = {
 
 // ---------- Реклама (AdsGram) ----------
 const ADS_BLOCK_ID = '67568'; // rewarded-блок из кабинета AdsGram
+const ADS_SDK_URL = 'https://sad.adsgram.ai/js/sadtg.min.js';
 
 const CAT_TYPES = {
   normal: { name: 'Кот-обжора', emoji: '🐱', hp: 1,   speed: 1,   reward: 1,   size: 56,
@@ -95,7 +96,6 @@ const game = {
   wave: 1, slices: CONFIG.maxSlices, coinFrac: 0, spawn: SPAWNS[0],
   catType: 'normal', hitCount: 0,
   x2Next: false,   // награда за рекламу: следующая волна даст двойные монеты
-  reviveUsed: false, // вторая жизнь уже потрачена в этом забеге
 };
 
 // ---------- Предупреждения (без спама) ----------
@@ -127,7 +127,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(255,255,255,.75);border-radius:0 0 14px 14px;font-weight:bold;color:#5b3a1e;z-index:5}
 .hud-left,.hud-right{display:flex;gap:10px;align-items:center}
 .chip{background:#fff3bf;border-radius:10px;padding:2px 8px;font-size:13px}
-#shop-btn{background:#fff;border:1px solid #d9a05f;border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px}
+#shop-btn,#ad-btn,#pause-btn{background:#fff;border:1px solid #d9a05f;border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px}
 #field{position:relative;width:100%;flex:1;overflow:hidden}
 #pizza{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);font-size:84px;z-index:2;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
 #pizza.shake{animation:shake .3s}
@@ -148,8 +148,9 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .float-dmg.miss{font-size:18px;color:#dbe4ff;text-shadow:0 1px 2px #22335d}
 @keyframes floatUp{from{transform:translate(-50%,0);opacity:1}to{transform:translate(-50%,-60px);opacity:0}}
 @keyframes critPop{0%{transform:translate(-50%,0) scale(1.5);opacity:1}30%{transform:translate(-50%,-10px) scale(1.2)}100%{transform:translate(-50%,-70px) scale(1);opacity:0}}
-#shop-overlay,#codex-overlay,#ads-overlay{position:fixed;inset:0;background:rgba(43,26,8,.6);display:flex;align-items:center;justify-content:center;z-index:20}
-#shop-panel,#ads-panel{background:#fff8e7;border-radius:18px;padding:22px;max-width:420px;width:92%;max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);text-align:center}
+#shop-overlay,#codex-overlay,#ads-overlay,#pause-overlay{position:fixed;inset:0;background:rgba(43,26,8,.6);display:flex;align-items:center;justify-content:center;z-index:20}
+#shop-panel,#ads-panel,#pause-panel{background:#fff8e7;border-radius:18px;padding:22px;max-width:420px;width:92%;max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);text-align:center}
+#pause-panel{max-width:320px;width:80%}
 #shop-panel h2{color:#5b3a1e;margin-bottom:6px}
 .shop-coins{color:#a06a3c;font-weight:bold;margin-bottom:14px}
 .shop-item{border:1px solid #e3c9a5;border-radius:12px;padding:12px;margin-bottom:10px;text-align:left}
@@ -159,13 +160,13 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .buy-btn{background:#e8590c;color:#fff;border:none;border-radius:10px;padding:8px 16px;font-weight:bold;cursor:pointer}
 .buy-btn:disabled{background:#b0a08c;cursor:default}
 .buy-btn.max{background:#f59f00;color:#5b3a1e}
-#ad-btn,#shop-btn{background:#fff;border:1px solid #d9a05f;border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px}
-#ads-panel h2{color:#5b3a1e;margin-bottom:6px}
+#ads-panel h2,#pause-panel h2{color:#5b3a1e;margin-bottom:6px}
 .ads-note{color:#7a5230;font-size:14px;margin-bottom:14px;line-height:1.5}
 .reward-btn{background:#34c759;color:#fff;border:none;border-radius:10px;padding:10px 16px;font-weight:bold;cursor:pointer;width:100%;margin-bottom:10px;font-size:16px}
 .reward-btn:disabled{background:#b0a08c;cursor:default}
 #btn-revive{background:#34c759;box-shadow:0 4px 0 #2a9d4c;margin-top:14px}
 #btn-revive:active{box-shadow:0 1px 0 #2a9d4c}
+#btn-resume{margin-top:12px}
 .result-text{color:#7a5230;font-size:18px;line-height:1.6;margin-bottom:10px}
 .new-record{color:#e8590c;font-weight:bold;font-size:20px;margin-bottom:20px}
 `;
@@ -215,6 +216,7 @@ function buildUI() {
   el.wave = h('div', null, mid);
   el.slices = h('div', null, mid);
   const right = h('div', 'hud-right', hud);
+  el.btnPause = h('button', null, right); el.btnPause.id = 'pause-btn'; el.btnPause.textContent = '⏸'; el.btnPause.title = 'Пауза';
   el.btnAd = h('button', null, right); el.btnAd.id = 'ad-btn'; el.btnAd.textContent = '📺'; el.btnAd.title = 'Бонусы за рекламу';
   el.btnShop = h('button', null, right); el.btnShop.id = 'shop-btn'; el.btnShop.textContent = '🛒';
   const field = h('div', null, gs); field.id = 'field'; el.field = field;
@@ -225,13 +227,21 @@ function buildUI() {
   el.hpFill = h('div', null, el.hpBar); el.hpFill.id = 'hp-fill';
   el.banner = h('div', 'hidden', field); el.banner.id = 'banner';
 
+  // ===== Пауза =====
+  const pov = h('div', 'hidden', document.body); pov.id = 'pause-overlay'; el.pauseOverlay = pov;
+  const ppanel = h('div', null, pov); ppanel.id = 'pause-panel';
+  h('h2', null, ppanel).textContent = '⏸ Пауза';
+  el.btnResume = h('button', 'big-btn', ppanel); el.btnResume.id = 'btn-resume'; el.btnResume.textContent = 'Продолжить';
+  el.btnPauseMenu = h('button', 'link-btn', ppanel); el.btnPauseMenu.textContent = 'В меню';
+
   // ===== Результат =====
   const rs = h('div', 'screen hidden', document.body); rs.id = 'screen-result';
   h('h1', null, rs).textContent = 'Забег окончен';
   el.resultText = h('div', 'result-text', rs);
   el.resultNew = h('div', 'new-record hidden', rs);
   el.btnRetry = h('button', 'big-btn', rs); el.btnRetry.textContent = 'Ещё раз';
-  el.btnRevive = h('button', 'big-btn hidden', rs); el.btnRevive.id = 'btn-revive';
+  el.btnRevive = h('button', 'big-btn', rs); el.btnRevive.id = 'btn-revive';
+  el.btnRevive.classList.add('hidden');
   el.btnRevive.textContent = '❤️ Вторая жизнь (📺 +3 пиццы)';
   el.btnFastResult = h('button', 'big-btn fast-btn hidden', rs);
   el.btnMenu = h('button', 'link-btn', rs); el.btnMenu.textContent = 'В меню';
@@ -294,14 +304,18 @@ function updateMenuButtons() {
   el.btnFastResult.textContent = '💨 Быстрый старт: с волны ' + w;
 }
 
-// ---------- Кот ----------
-const CAT_HALF_PCT = 4; // примерно половина кота в % ширины поля
+// ---------- Кот: не даём уехать за край экрана ----------
 function placeCat() {
   const s = game.spawn || SPAWNS[0];
   let x = s.x + (PIZZA.x - s.x) * game.progress;
   const y = s.y + (PIZZA.y - s.y) * game.progress;
-  // кот не уезжает за край: всегда видна хотя бы половина тушки (и у 84px босса)
-  x = Math.min(100 - CAT_HALF_PCT, Math.max(CAT_HALF_PCT, x));
+  // Половина кота в пикселях -> в проценты ширины поля.
+  // Учитываем реальный размер emoji (56px у обычных, 84px у босса):
+  // на узком телефоне 4% ширины — это всего ~14px, кот вылезал за край.
+  const sizePx = parseFloat(el.cat.style.fontSize) || 56;
+  const fieldW = el.field.clientWidth || 360;
+  const halfPct = Math.min(12, (sizePx * 0.5 / fieldW) * 100);
+  x = Math.min(100 - halfPct, Math.max(halfPct, x));
   el.cat.style.left = x + '%';
   el.cat.style.top = y + '%';
 }
@@ -411,7 +425,7 @@ function endRun() {
   el.resultText.textContent = 'Пицца съедена 😿 Дошёл до волны ' + reached +
     '. Рекорд: ' + state.bestWave + '. Кот обиделся. Кот вернётся.';
   el.resultNew.classList.toggle('hidden', !isNew);
-  el.btnRevive.classList.toggle('hidden', game.reviveUsed || !adsReady());
+  el.btnRevive.classList.remove('hidden'); // вторая жизнь доступна после каждого проигрыша
   if (isNew) el.resultNew.textContent = '🎉 Новый рекорд: ' + reached + '!';
   updateMenuButtons();
   showScreen('result');
@@ -434,12 +448,29 @@ function startRun(startWave) {
   game.coinFrac = 0;
   game.running = true;
   game.paused = false;
-  game.reviveUsed = false;
   game.x2Next = false;
   game.lastFrame = performance.now();
   showScreen('game');
   spawnCat();
   if (game.wave > 1 && game.wave % CONFIG.bossEvery !== 0) showBanner('💨 Быстрый старт: волна ' + game.wave);
+}
+
+// ---------- Пауза ----------
+function openPause() {
+  game.paused = true;
+  el.pauseOverlay.classList.remove('hidden');
+}
+function resumeGame() {
+  el.pauseOverlay.classList.add('hidden');
+  game.paused = false;
+  game.lastFrame = performance.now();
+}
+function toMenuFromPause() {
+  el.pauseOverlay.classList.add('hidden');
+  game.running = false;
+  game.paused = false;
+  showScreen('menu');
+  updateMenuButtons();
 }
 
 // ---------- Магазин ----------
@@ -574,54 +605,83 @@ function tick(ts) {
 }
 
 // ---------- Реклама AdsGram ----------
+// Никакой предварительной проверки «мы в Telegram или нет»: не гадаем,
+// а просто пробуем запустить. SDK подгружается лениво и с повтором —
+// если в первый раз не дошёл (медленная сеть, кэш), следующий тап попробует снова.
 let adsController = null;
-const adsReady = () => !!adsController;
+let adsLoading = false;
+let adsLoadWaiters = [];
 
-function initAds() {
-  if (!ADS_BLOCK_ID) { console.warn('[pizza-cat] ADS_BLOCK_ID пуст — награды за рекламу выключены'); return; }
-  const s = document.createElement('script');
-  s.src = 'https://sad.adsgram.ai/js/sadtg.min.js';
-  s.async = true;
-  s.onload = () => {
+function tryInitController() {
+  if (adsController) return true;
+  if (window.Adsgram && typeof window.Adsgram.init === 'function') {
     try {
-      // Правильный способ по документации AdsGram: window.Adsgram.init({ blockId })
-      if (window.Adsgram && typeof window.Adsgram.init === 'function') {
-        adsController = window.Adsgram.init({ blockId: ADS_BLOCK_ID });
-        console.log('[pizza-cat] AdsGram подключён, блок ' + ADS_BLOCK_ID);
+      adsController = window.Adsgram.init({ blockId: ADS_BLOCK_ID });
+      console.log('[pizza-cat] AdsGram подключён, блок ' + ADS_BLOCK_ID);
+      return true;
+    } catch (e) {
+      console.warn('[pizza-cat] Ошибка создания контроллера:', e);
+    }
+  }
+  return false;
+}
+
+function ensureAds() {
+  if (tryInitController()) return Promise.resolve(adsController);
+  if (!ADS_BLOCK_ID) return Promise.reject(new Error('блок не задан'));
+  if (adsLoading) {
+    return new Promise((resolve, reject) => adsLoadWaiters.push({ resolve, reject }));
+  }
+  adsLoading = true;
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = ADS_SDK_URL;
+    s.async = true;
+    s.onload = () => {
+      adsLoading = false;
+      if (tryInitController()) {
+        adsLoadWaiters.forEach(w => w.resolve(adsController));
+        resolve(adsController);
       } else {
-        console.warn('[pizza-cat] SDK загрузился, но Adsgram.init не найден');
+        const err = new Error('SDK загрузился, но не смог инициализироваться');
+        adsLoadWaiters.forEach(w => w.reject(err));
+        reject(err);
       }
-    } catch (e) { console.warn('[pizza-cat] Ошибка создания рекламного контроллера:', e); }
-  };
-  s.onerror = () => console.warn('[pizza-cat] Не удалось загрузить AdsGram SDK');
-  document.head.appendChild(s);
+      adsLoadWaiters = [];
+    };
+    s.onerror = () => {
+      adsLoading = false;
+      const err = new Error('не удалось загрузить рекламный модуль');
+      adsLoadWaiters.forEach(w => w.reject(err));
+      reject(err);
+      adsLoadWaiters = [];
+    };
+    document.head.appendChild(s);
+  });
 }
 
 function watchAd(onReward) {
-  if (!adsReady()) {
-    if (el.adsNote) el.adsNote.textContent = window.Adsgram
-      ? 'Реклама ещё загружается — подожди пару секунд и попробуй снова.'
-      : 'Реклама работает только внутри Telegram: открой игру по ссылке t.me/Savepizzabot/savepizza';
-    showBanner('📺 Реклама недоступна, попробуй позже');
-    return;
-  }
+  if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
   const wasRunning = game.running;
-  if (wasRunning) game.paused = true;
-  adsController.show().then(() => {
-    if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
-    onReward();
+  ensureAds().then(ctrl => {
+    if (wasRunning) game.paused = true;
+    return ctrl.show().then(() => {
+      if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
+      onReward();
+    }).catch(err => {
+      console.warn('[pizza-cat] Реклама не показана:', err);
+      if (el.adsNote) el.adsNote.textContent = 'Ролик не досмотрен — награды нет. Попробуй ещё раз!';
+      if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
+    });
   }).catch(err => {
-    console.warn('[pizza-cat] Реклама не показана:', err);
-    if (el.adsNote) el.adsNote.textContent = 'Ролик не досмотрен — награды нет. Попробуй ещё раз!';
+    console.warn('[pizza-cat] Реклама недоступна:', err);
+    if (el.adsNote) el.adsNote.textContent = 'Реклама сейчас не отвечает (' + (err && err.message ? err.message : 'ошибка') + '). Подожди пару секунд и попробуй снова.';
     if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
-    showBanner('📺 Ролик не досмотрен — награды нет');
   });
 }
 
 function refreshAdsPanel() {
-  if (el.adsNote) el.adsNote.textContent = adsReady()
-    ? 'Посмотри короткий ролик — получи бонус. Досматривай до конца, иначе награда не придёт!'
-    : (window.Adsgram ? 'Реклама ещё загружается — подожди пару секунд и попробуй снова.' : 'Реклама работает только внутри Telegram: открой игру по ссылке t.me/Savepizzabot/savepizza');
+  el.adsNote.textContent = 'Посмотри короткий ролик — получи бонус. Досматривай до конца, иначе награда не придёт!';
   const boost = boostActive();
   const mins = Math.ceil((state.boostUntil - Date.now()) / 60000);
   el.btnAdX2.textContent = game.x2Next
@@ -648,6 +708,9 @@ bind(el.btnRetry, 'click', () => startRun(1));
 bind(el.btnMenu, 'click', () => { showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
 bind(el.btnAd, 'click', openAds);
+bind(el.btnPause, 'click', openPause);
+bind(el.btnResume, 'click', resumeGame);
+bind(el.btnPauseMenu, 'click', toMenuFromPause);
 bind(el.btnCloseAds, 'click', closeAds);
 bind(el.adsOverlay, 'click', e => { if (e.target === el.adsOverlay) closeAds(); });
 bind(el.btnAdX2, 'click', () => watchAd(() => {
@@ -662,7 +725,6 @@ bind(el.btnAdBoost, 'click', () => watchAd(() => {
   showBanner('⚡ Час бухгалтера ×2 включён!');
 }));
 bind(el.btnRevive, 'click', () => watchAd(() => {
-  game.reviveUsed = true;
   game.slices = 3;
   game.catState = 'retreating';
   game.retreatTimer = 1.5;
@@ -680,7 +742,17 @@ bind(el.codexOverlay, 'click', e => { if (e.target === el.codexOverlay) closeCod
 bind(el.btnReset, 'click', onReset);
 bind(el.cat, 'pointerdown', onTap);
 document.addEventListener('dblclick', e => e.preventDefault());
-initAds();
+
+// Начальная попытка подгрузить SDK в фоне (не блокирует игру; при неудаче
+// попробуем снова при первом тапе по рекламе)
+tryInitController();
+if (!adsController && !adsLoading) {
+  const s = document.createElement('script');
+  s.src = ADS_SDK_URL;
+  s.async = true;
+  s.onload = () => tryInitController();
+  document.head.appendChild(s);
+}
 
 showScreen('menu');
 updateMenuButtons();
