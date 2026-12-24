@@ -1,11 +1,11 @@
 'use strict';
-/* ===== СПАСИ ПИЦЦУ ОТ КОТА — AdsGram (боевой блок) + Котоспех + Лавка+ (баланс v2) ===== */
+/* ===== СПАСИ ПИЦЦУ ОТ КОТА — финал: AdsGram (боевой блок) + Мяудали ===== */
 /* Скрипт самодостаточный: строит интерфейс и стили сам. */
 
 // ---------- Баланс ----------
 const CONFIG = {
   baseHP: 6, baseWalkTime: 6, minWalkTime: 2.5,
-  hpGrowth: 1.15, speedGrowth: 0.97, knockback: 0.05, knockCooldown: 0.15,
+  hpGrowth: 1.15, speedGrowth: 0.97, knockback: 0.15,
   rewardBase: 10, rewardPerWave: 5,
   maxSlices: 8, regenWaves: 3, critMult: 2,
   ninjaFromWave: 5, ninjaChance: 0.3,
@@ -29,26 +29,7 @@ const CAT_TYPES = {
 const UPGRADES = {
   tap: {
     name: '👊 Пушистобой', baseCost: 25, mult: 1.35, max: 99,
-    effect: lvl => 'База урона тапа: ' + (1 + lvl) + ' → ' + (2 + lvl) + '. Валерьянка умножает итог.'
-  },
-  valerian: {
-    name: '🌿 Валерьянка', baseCost: 500, mult: 1.8, max: 4,
-    effect: lvl => lvl >= 4
-      ? 'Урон тапа усилен на 60% — максимум.'
-      : 'Урон тапа +' + (lvl * 15) + '% → +' + ((lvl + 1) * 15) + '%'
-  },
-  catagon: {
-    name: '🛸 Котогон-3000', baseCost: 500, mult: 2.0, max: 3,
-    effect: lvl => {
-      const cur = 2 / Math.pow(2, lvl), next = 2 / Math.pow(2, lvl + 1);
-      return 'Дрон сам бьёт кота каждые ' + (cur >= 1 ? cur : cur.toFixed(1)) + ' с → ' + (next >= 1 ? next : next.toFixed(1)) + ' с. Не провоцирует увороты ниндзя!'
-    }
-  },
-  salmon: {
-    name: '🐟 Лососевый тариф', baseCost: 300, mult: 1.7, max: 3,
-    effect: lvl => lvl >= 3
-      ? 'Награда за волну +30% — максимум.'
-      : 'Награда за волну +' + (lvl * 10) + '% → +' + ((lvl + 1) * 10) + '%'
+    effect: lvl => 'Тап бьёт сильнее. Сейчас урон: ' + (1 + lvl) + ', станет: ' + (2 + lvl)
   },
   crit: {
     name: '✨ Тапок правосудия', baseCost: 100, mult: 1.6, max: 3,
@@ -64,7 +45,7 @@ const UPGRADES = {
 
 function costOf(u, lvl) { return Math.round(u.baseCost * Math.pow(u.mult, lvl)); }
 
-// ---------- Достижения (Котоспех) ----------
+// ---------- Достижения (Мяудали) ----------
 // Чистые условия: только читают прогресс и сравнивают с целью.
 // Ничего не меняют в игровых алгоритмах — сбоку пришить можно что угодно.
 const ACHIEVEMENTS = [
@@ -83,9 +64,6 @@ const ACHIEVEMENTS = [
   { id: 'coins1k', icon: '💰', name: 'Жирный кошелёк',      desc: 'Заработать 1000 монет за всё время', check: () => state.stat.totalCoins >= 1000 },
   { id: 'revive1', icon: '💫', name: 'Девятая жизнь',       desc: 'Воспользоваться второй жизнью',    check: () => state.stat.revives >= 1 },
   { id: 'x2five',  icon: '📺', name: 'Двойная порция',      desc: 'Активировать ×2 за волну 5 раз',   check: () => state.stat.x2 >= 5 },
-  { id: 'val1',    icon: '🌿', name: 'Первая доза',         desc: 'Купить Валерьянку',                check: () => state.upgrades.valerian >= 1 },
-  { id: 'valmax',  icon: '🌿', name: 'Передоз',             desc: 'Валерьянка на максимум (4 ур.)',   check: () => state.upgrades.valerian >= 4 },
-  { id: 'drone',   icon: '🛸', name: 'Дрон на смене',       desc: 'Купить Котогон-3000',              check: () => state.upgrades.catagon >= 1 },
 ];
 
 function totalDefeated() {
@@ -152,9 +130,6 @@ function loadState() {
       tap: Math.max(0, Math.floor(num(up.tap, 0))),
       crit: Math.min(3, Math.max(0, Math.floor(num(up.crit, 0)))),
       vacuum: Math.max(0, Math.floor(num(up.vacuum, 0))),
-      valerian: Math.min(4, Math.max(0, Math.floor(num(up.valerian, 0)))),
-      catagon: Math.min(3, Math.max(0, Math.floor(num(up.catagon, 0)))),
-      salmon: Math.min(3, Math.max(0, Math.floor(num(up.salmon, 0)))),
     },
     codex: codex,
   };
@@ -173,9 +148,7 @@ function addCoins(n) {
 let state = loadState();
 
 // ---------- Производные показатели ----------
-const tapDamage  = () => (1 + state.upgrades.tap) * (1 + 0.15 * state.upgrades.valerian);
-const catagonInterval = () => state.upgrades.catagon ? 2 / Math.pow(2, state.upgrades.catagon) : 0;
-const salmonMult = () => 1 + 0.1 * state.upgrades.salmon;
+const tapDamage  = () => 1 + state.upgrades.tap;
 const critChance = () => Math.min(0.4, 0.1 + 0.1 * state.upgrades.crit);
 const boostActive = () => state.boostUntil > Date.now();
 const incomeRate = () => state.upgrades.vacuum * (boostActive() ? 2 : 1);
@@ -188,7 +161,7 @@ const game = {
   catHP: 0, catMaxHP: 1, walkTime: CONFIG.baseWalkTime,
   progress: 0, retreatTimer: 0, respawnTimer: 0, lastFrame: 0,
   wave: 1, slices: CONFIG.maxSlices, coinFrac: 0, spawn: SPAWNS[0],
-  catType: 'normal', hitCount: 0, lastKnock: 0, catagonTimer: 0,
+  catType: 'normal', hitCount: 0,
   x2Next: false,   // награда за рекламу: следующая волна даст двойные монеты
 };
 
@@ -206,14 +179,14 @@ const CSS = `
 html,body{height:100%;font-family:"Segoe UI",Arial,sans-serif;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;overflow:hidden;touch-action:manipulation}
 .hidden{display:none!important}
 .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:1}
-#screen-menu,#screen-result{background:linear-gradient(160deg,#ffe9c9 0%,#ffd6a0 100%)}
+#screen-menu{background:url('menu-bg.jpg') center/cover no-repeat,linear-gradient(160deg,#ffe9c9 0%,#ffd6a0 100%);justify-content:flex-end;padding-bottom:7vh}
+#screen-result{background:linear-gradient(160deg,#ffe9c9 0%,#ffd6a0 100%)}
 h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
-.menu-art{font-size:40px;margin-bottom:16px}
-.hint{color:#7a5230;margin-bottom:20px;line-height:1.5;max-width:420px}
-.stats{color:#a06a3c;font-weight:bold;margin-bottom:22px}
-.big-btn{background:#e8590c;color:#fff;border:none;border-radius:14px;font-size:22px;font-weight:bold;padding:14px 48px;cursor:pointer;box-shadow:0 4px 0 #b34509;transition:transform .05s}
-.big-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #b34509}
-.fast-btn{background:#f59f00;box-shadow:0 4px 0 #c07f00;margin-top:14px;font-size:18px;padding:12px 32px}
+.hint{color:#5b3a1e;background:rgba(255,243,224,.9);border:2px solid #5d2e0c;border-radius:14px;padding:10px 16px;margin-bottom:20px;line-height:1.5;max-width:420px}
+.stats{color:#5b3a1e;background:rgba(255,243,224,.9);border:2px solid #5d2e0c;border-radius:12px;padding:6px 14px;font-weight:bold;margin-bottom:22px}
+.big-btn{background:#c0392b;color:#fff3e0;border:3px solid #5d2e0c;border-radius:16px;font-size:22px;font-weight:bold;padding:14px 48px;cursor:pointer;box-shadow:0 4px 0 #8e3b1a;transition:transform .05s}
+.big-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #8e3b1a}
+.fast-btn{background:#f59f00;color:#5b3a1e;border:3px solid #5d2e0c;box-shadow:0 4px 0 #c07f00;margin-top:14px;font-size:18px;padding:12px 32px}
 .fast-btn:active{box-shadow:0 1px 0 #c07f00}
 .link-btn{background:none;border:none;color:#a06a3c;font-size:15px;margin-top:14px;cursor:pointer;text-decoration:underline}
 .link-btn.danger{color:#c0392b}
@@ -294,13 +267,11 @@ function h(tag, cls, parent) {
 function buildUI() {
   // ===== Меню =====
   const menu = h('div', 'screen', document.body); menu.id = 'screen-menu';
-  h('h1', null, menu).innerHTML = 'Спаси пиццу<br>от кота';
-  h('div', 'menu-art', menu).textContent = '🐱 → 🍕 → 😱';
   h('div', 'hint', menu).innerHTML = 'Кот лезет к пицце. Тапай по нему,<br>чтобы прогнать и заработать монеты!';
   el.menuStats = h('div', 'stats', menu);
   el.btnPlay = h('button', 'big-btn', menu); el.btnPlay.textContent = 'Играть';
   el.btnFastMenu = h('button', 'big-btn fast-btn hidden', menu);
-  el.btnCodex = h('button', 'big-btn fast-btn', menu); el.btnCodex.textContent = '🏆 Котоспех';
+  el.btnCodex = h('button', 'big-btn fast-btn', menu); el.btnCodex.textContent = '🏆 Мяудали';
   el.btnReset = h('button', 'link-btn danger', menu); el.btnReset.textContent = 'Сбросить прогресс';
 
   // ===== Игра =====
@@ -353,10 +324,10 @@ function buildUI() {
   el.btnCloseShop = h('button', 'big-btn', panel); el.btnCloseShop.textContent = 'Продолжить';
   el.shopItems = {};
 
-  // ===== Котоспех (достижения + коты) =====
+  // ===== Мяудали (достижения + коты) =====
   const cov = h('div', 'hidden', document.body); cov.id = 'codex-overlay'; el.codexOverlay = cov;
   const cpanel = h('div', null, cov); cpanel.id = 'shop-panel';
-  h('h2', null, cpanel).textContent = '🏆 Котоспех';
+  h('h2', null, cpanel).textContent = '🏆 Мяудали';
   el.codexList = h('div', null, cpanel);
   el.btnCloseCodex = h('button', 'big-btn', cpanel); el.btnCloseCodex.textContent = 'Закрыть';
 
@@ -431,7 +402,6 @@ function spawnCat() {
   game.progress = 0;
   game.catState = 'walking';
   game.hitCount = 0;
-  game.catagonTimer = catagonInterval();
   game.spawn = SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
   el.catFace.textContent = def.emoji;
   el.catFace.style.transform = game.spawn.x > 50 ? 'scaleX(-1)' : '';
@@ -451,18 +421,6 @@ function spawnFloat(text, cls) {
 }
 
 // ---------- Удар ----------
-function autoHit() {
-  const isCrit = Math.random() < critChance();
-  const dmg = tapDamage() * (isCrit ? CONFIG.critMult : 1);
-  game.catHP -= dmg;
-  el.cat.classList.remove('hit');
-  void el.cat.offsetWidth;
-  el.cat.classList.add('hit');
-  spawnFloat('-' + Math.round(dmg) + ' 🛸', isCrit ? 'crit' : '');
-  if (game.catHP <= 0) waveCleared();
-  updateUI();
-}
-
 function onTap(e) {
   e.preventDefault();
   if (!game.running || game.paused || game.catState !== 'walking') return;
@@ -476,11 +434,7 @@ function onTap(e) {
   }
   const isCrit = Math.random() < critChance();
   game.catHP -= tapDamage() * (isCrit ? CONFIG.critMult : 1);
-  const now = performance.now();
-  if (now - game.lastKnock >= CONFIG.knockCooldown) {
-    game.lastKnock = now;
-    game.progress = Math.max(0, game.progress - CONFIG.knockback);
-  }
+  game.progress = Math.max(0, game.progress - CONFIG.knockback);
   el.cat.classList.remove('hit');
   void el.cat.offsetWidth;
   el.cat.classList.add('hit');
@@ -492,7 +446,7 @@ function onTap(e) {
 // ---------- Волны ----------
 function waveCleared() {
   const def = CAT_TYPES[game.catType];
-  let reward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult());
+  let reward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward);
   const doubled = game.x2Next;
   if (doubled) { reward *= 2; game.x2Next = false; }
   addCoins(reward);
@@ -506,7 +460,7 @@ function waveCleared() {
   if (game.wave % CONFIG.regenWaves === 0 && game.slices < CONFIG.maxSlices) game.slices++;
   let txt = '+' + reward + ' 💰  Волна ' + game.wave + ' отбита!';
   if (doubled) txt = '📺 ×2! ' + txt;
-  if (firstMeet) txt += '\n🐱 Котоспех пополнен!';
+  if (firstMeet) txt += '\n🐱 Мяудали пополнены!';
   txt += achLines(newAch);
   showBanner(txt);
   game.catState = 'dying';
@@ -535,7 +489,7 @@ function endRun() {
     saveState();
     console.log('[pizza-cat] Новый рекорд: ' + reached + ' волн');
   }
-  checkAchievements(); // тихо: баннер на экране результата не виден, галочки появятся в Котоспехе
+  checkAchievements(); // тихо: баннер на экране результата не виден, галочки появятся в Мяудалие
   el.resultText.textContent = 'Пицца съедена 😿 Дошёл до волны ' + reached +
     '. Рекорд: ' + state.bestWave + '. Кот обиделся. Кот вернётся.';
   el.resultNew.classList.toggle('hidden', !isNew);
@@ -651,7 +605,7 @@ function buy(id) {
   updateUI();
 }
 
-// ---------- Котоспех ----------
+// ---------- Мяудали ----------
 function openCodex() { refreshCodex(); el.codexOverlay.classList.remove('hidden'); }
 function closeCodex() { el.codexOverlay.classList.add('hidden'); }
 function refreshCodex() {
@@ -715,10 +669,6 @@ function tick(ts) {
   }
 
   if (game.catState === 'walking') {
-    if (catagonInterval() > 0) {
-      game.catagonTimer -= dt;
-      if (game.catagonTimer <= 0) { game.catagonTimer = catagonInterval(); autoHit(); }
-    }
     game.progress += dt / game.walkTime;
     if (game.progress >= 1) { game.progress = 1; placeCat(); catBites(); }
     else placeCat();
@@ -812,12 +762,15 @@ function tellUser(msg) {
 
 function watchAd(onReward) {
   if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
+  const wasRunning = game.running;
   ensureAds().then(ctrl => {
+    if (wasRunning) game.paused = true;
     let settled = false;
     const finish = (rewarded, err) => {
       if (settled) return;
       settled = true;
       clearTimeout(watchdog);
+      if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
       if (rewarded) {
         adsController = ctrl; // рабочий контроллер оставляем на следующие показы
         onReward();
@@ -845,6 +798,7 @@ function watchAd(onReward) {
     const msg = 'Реклама сейчас не отвечает (' + describeAdError(err) + '). Подожди пару секунд и попробуй снова.';
     if (el.adsNote) el.adsNote.textContent = msg;
     tellUser(msg);
+    if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
   });
 }
 
@@ -862,15 +816,8 @@ function refreshAdsPanel() {
   el.btnAdBoost.disabled = boost;
 }
 
-function openAds() {
-  refreshAdsPanel();
-  if (game.running) game.paused = true; // открыл панель — коты замерли сразу
-  el.adsOverlay.classList.remove('hidden');
-}
-function closeAds() {
-  el.adsOverlay.classList.add('hidden');
-  if (game.running) { game.paused = false; game.lastFrame = performance.now(); }
-}
+function openAds() { refreshAdsPanel(); el.adsOverlay.classList.remove('hidden'); }
+function closeAds() { el.adsOverlay.classList.add('hidden'); }
 
 // ---------- Запуск ----------
 injectStyles();
