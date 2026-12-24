@@ -254,6 +254,54 @@ const SFX = (function () {
   };
 })();
 
+// ---------- Мяу-файлы: WAV поверх синтеза (предзагрузка на старте) ----------
+const MEOW = (function () {
+  const files = { sad: 'meow-sad.wav', bite: 'meow-bite.wav', boss: 'meow-boss.wav', soft: 'meow-soft.wav' };
+  const cache = {};
+  // Предзагрузка: файлы появятся в Network сразу после запуска и не будут тормозить при первом срабатывании
+  for (const k in files) {
+    try { const a = new Audio(files[k]); a.preload = 'auto'; a.volume = 0.6; a.load(); cache[k] = a; } catch (e) {}
+  }
+  function play(name) {
+    if (!state.sound) return;
+    let a = cache[name];
+    if (!a) { try { a = new Audio(files[name]); a.volume = 0.6; cache[name] = a; } catch (e) { return; } }
+    try {
+      a.currentTime = 0;
+      const p = a.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
+  return { play: play };
+})();
+
+// ---------- Голос босса (Web Speech API, без файлов и сети) ----------
+const SAY = (function () {
+  const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  function say(text) {
+    if (!supported || !state.sound || !text) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ru-RU';
+      u.pitch = 1.4;   // повыше — мультяшно
+      u.rate = 1.05;
+      u.volume = 0.9;
+      const p = window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+  return { say: say };
+})();
+
+// Реплики босса голосом (обычные коты — только облачками, иначе концерт)
+const BOSS_PHRASES = [
+  'Кожаный, отдай пиццу!',
+  'Это моя пицца! Я её нюхал!',
+  'Пицца без кота — деньги на ветер!',
+  'У тебя ещё целых восемь кусков!',
+];
+const BOSS_LOSE_PHRASE = 'Ах ты кожаный! Я ещё вернусь!';
+
 // ---------- Спрайты: PNG с прозрачностью или малиновый JPG, вырезанный на лету ----------
 const SPRITE_FILES = {
   walk1: ['cat-walk-1.png', 'cat-walk-1.jpg'],
@@ -340,7 +388,9 @@ function hideSpeech() {
 }
 function showRandomPhrase() {
   if (game.catState !== 'walking') return;
-  showSpeech(CAT_PHRASES[Math.floor(Math.random() * CAT_PHRASES.length)], 2600);
+  const text = (game.catType === 'boss' ? BOSS_PHRASES : CAT_PHRASES)[Math.floor(Math.random() * (game.catType === 'boss' ? BOSS_PHRASES : CAT_PHRASES).length)];
+  showSpeech(text, 2600);
+  if (game.catType === 'boss') SAY.say(text); // голос — только у босса
 }
 
 // ---------- Кнопка звука ----------
@@ -445,7 +495,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes coinSway{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg)}}
 
 /* ===== Игровое поле: фон-площадка, спрайты, реплики, звук ===== */
-#field{background:url('game-bg.jpg') center / cover no-repeat}
+#field{background-color:#100d17;background-image:url('game-bg.jpg?v=2'),linear-gradient(rgba(10,8,18,.45),rgba(10,8,18,.45)),url('game-bg.jpg?v=2');background-position:center,center,center;background-size:auto 100%,100% 100%,cover;background-repeat:no-repeat}
 #hud{background:rgba(255,243,224,.94);border-bottom:3px solid #5d2e0c;box-shadow:0 2px 0 rgba(93,46,12,.25)}
 #hud .chip{background:rgba(255,211,59,.85);border:1.5px solid #5d2e0c}
 #pizza{width:118px;font-size:0}
@@ -648,7 +698,7 @@ function spawnCat() {
   game.catagonTimer = catagonInterval();
   game.spawn = SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
   const flip = game.spawn.x > 50 ? 'scaleX(-1)' : '';
-  const spKey = t === 'boss' ? 'boss' : (t === 'ninja' && SPRITES.ninja ? 'ninja' : 'walk1');
+  const spKey = t === 'boss' ? 'boss' : (t === 'ninja' ? 'ninja' : 'walk1');
   if (SPRITES[spKey]) {
     el.catImg.src = SPRITES[spKey];
     el.catImg.classList.remove('hidden');
@@ -671,7 +721,8 @@ function spawnCat() {
   el.cat.classList.add('spawn-pop');
   if (t !== 'boss') el.cat.classList.add('mini');
   hideSpeech();
-  if (t === 'boss') { showBanner('Босс идёт! 🐯'); SFX.boss(); }
+  if (t === 'boss') { showBanner('Босс идёт! 🐯'); SFX.boss(); MEOW.play('boss'); SAY.say('Кожаный, отдай пиццу!'); }
+  else if (t === 'normal' && Math.random() < 0.6) MEOW.play('soft');
   updateUI();
 }
 
@@ -773,6 +824,7 @@ function waveCleared() {
   txt += achLines(newAch);
   showBanner(txt);
   SFX.coins();
+  if (game.catType === 'boss') SAY.say(BOSS_LOSE_PHRASE);
   game.catState = 'dying';
   game.respawnTimer = 1.2;
   updateMenuButtons();
@@ -781,7 +833,7 @@ function waveCleared() {
 
 function catBites() {
   game.slices--;
-  SFX.bite();
+  MEOW.play('bite');
   showSpeech('Ням-ням!', 1500);
   el.field.classList.remove('bite-shake');
   void el.field.offsetWidth;
@@ -792,6 +844,7 @@ function catBites() {
   el.pizza.classList.add('shake');
   if (game.slices <= 0) { endRun(); return; }
   game.catState = 'retreating';
+  MEOW.play('sad');
   game.retreatTimer = 1.5;
 }
 
@@ -1201,6 +1254,7 @@ bind(el.btnAdBoost, 'click', () => watchAd(() => {
 bind(el.btnRevive, 'click', () => watchAd(() => {
   game.slices = 3;
   game.catState = 'retreating';
+  MEOW.play('sad');
   game.retreatTimer = 1.5;
   game.running = true;
   game.paused = false;
