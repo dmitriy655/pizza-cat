@@ -259,6 +259,7 @@ const SPRITE_FILES = {
   walk1: ['cat-walk-1.png', 'cat-walk-1.jpg'],
   walk2: ['cat-walk-2.png', 'cat-walk-2.jpg'],
   boss: ['cat-boss.png', 'cat-boss.jpg'],
+  ninja: ['cat-ninja.png'],
   pizza: ['pizza.png', 'pizza.jpg'],
 };
 const SPRITES = {};
@@ -467,6 +468,9 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes bossPop{0%{transform:scale(.25)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
 #cat.spawn-pop.mini{animation-name:miniPop}
 @keyframes miniPop{0%{transform:scale(.6)}60%{transform:scale(1.07)}100%{transform:scale(1)}}
+
+/* Уплотнение статусной строки */
+.hud-right{gap:6px}.hud-right button{padding:6px 10px}
 `;
 
 function injectStyles() {
@@ -594,7 +598,7 @@ function updateUI() {
   el.coins.textContent = '💰 ' + Math.floor(state.coins);
   el.wave.textContent = 'Волна ' + game.wave;
   const mini = SPRITES.pizza ? '<img src="' + SPRITES.pizza + '" alt="🍕" style="width:16px;vertical-align:-3px">' : '🍕';
-  el.slices.innerHTML = new Array(Math.max(0, game.slices)).fill(mini).join('') || '—';
+  el.slices.innerHTML = game.slices > 0 ? mini + ' ×' + Math.max(0, game.slices) : '—';
   el.income.classList.toggle('hidden', incomeRate() <= 0);
   el.income.textContent = (boostActive() ? '⚡×2 🌀 +' : '🌀 +') + incomeRate() + '/сек';
   const pct = Math.max(0, (game.catHP / game.catMaxHP) * 100);
@@ -644,13 +648,13 @@ function spawnCat() {
   game.catagonTimer = catagonInterval();
   game.spawn = SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
   const flip = game.spawn.x > 50 ? 'scaleX(-1)' : '';
-  const spKey = t === 'boss' ? 'boss' : 'walk1';
+  const spKey = t === 'boss' ? 'boss' : (t === 'ninja' && SPRITES.ninja ? 'ninja' : 'walk1');
   if (SPRITES[spKey]) {
-    el.catImg.src = t === 'boss' ? SPRITES.boss : SPRITES.walk1;
+    el.catImg.src = SPRITES[spKey];
     el.catImg.classList.remove('hidden');
     el.catEmoji.classList.add('hidden');
     el.cat.style.width = def.size + 'px';
-    game.spriteMode = t !== 'boss';
+    game.spriteMode = t === 'normal';
   } else {
     el.catEmoji.textContent = def.emoji;
     el.catImg.classList.add('hidden');
@@ -949,9 +953,9 @@ function refreshCodex() {
     const item = h('div', 'shop-item', el.codexList);
     if (rec.met) {
       const nm = h('div', 'name', item);
-      if (SPRITES[id === 'boss' ? 'boss' : 'walk1']) {
+      if (SPRITES[id] || SPRITES.walk1) {
         const ic = h('img', 'codex-sprite', nm);
-        ic.src = id === 'boss' ? SPRITES.boss : SPRITES.walk1;
+        ic.src = SPRITES[id] || SPRITES.walk1;
         ic.alt = def.name;
         nm.appendChild(document.createTextNode(' ' + def.name));
       } else nm.textContent = def.emoji + ' ' + def.name;
