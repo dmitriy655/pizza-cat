@@ -15,6 +15,8 @@ const CONFIG = {
 // ---------- Реклама (AdsGram) ----------
 const ADS_BLOCK_ID = '67568'; // rewarded-блок из кабинета AdsGram
 const ADS_SDK_URL = 'https://sad.adsgram.ai/js/sadtg.min.js';
+const ADS_DEBUG = true; // тестовый режим SDK: всегда отдаёт тестовый баннер и пишет логи в консоль.
+                        // Когда рекламу проверим и переключимся на рабочий блок — поставить false.
 
 const CAT_TYPES = {
   normal: { name: 'Кот-обжора', emoji: '🐱', hp: 1,   speed: 1,   reward: 1,   size: 56,
@@ -616,8 +618,8 @@ function tryInitController() {
   if (adsController) return true;
   if (window.Adsgram && typeof window.Adsgram.init === 'function') {
     try {
-      adsController = window.Adsgram.init({ blockId: ADS_BLOCK_ID });
-      console.log('[pizza-cat] AdsGram подключён, блок ' + ADS_BLOCK_ID);
+      adsController = window.Adsgram.init({ blockId: ADS_BLOCK_ID, debug: ADS_DEBUG });
+      console.log('[pizza-cat] AdsGram подключён, блок ' + ADS_BLOCK_ID + (ADS_DEBUG ? ' (тестовый режим)' : ''));
       return true;
     } catch (e) {
       console.warn('[pizza-cat] Ошибка создания контроллера:', e);
@@ -660,6 +662,30 @@ function ensureAds() {
   });
 }
 
+// Разворачиваем ошибку AdsGram в читаемый текст: у SDK она приходит
+// то строкой, то объектом без message, то вообще нестандартная.
+function describeAdError(err) {
+  if (!err) return 'без деталей';
+  if (typeof err === 'string') return err;
+  if (err.message) return err.message;
+  if (err.description) return err.description;
+  try { const s = JSON.stringify(err); if (s && s !== '{}') return s; } catch (e) {}
+  return String(err);
+}
+
+// Показываем сообщение там, где пользователь его точно увидит:
+// нативный попап Telegram, а вне Telegram — обычный alert.
+function tellUser(msg) {
+  try {
+    const wa = window.Telegram && window.Telegram.WebApp;
+    if (wa && typeof wa.showPopup === 'function') {
+      wa.showPopup({ title: 'Реклама', message: msg });
+      return;
+    }
+  } catch (e) {}
+  try { alert(msg); } catch (e2) { console.warn('[pizza-cat] ' + msg); }
+}
+
 function watchAd(onReward) {
   if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
   const wasRunning = game.running;
@@ -670,12 +696,16 @@ function watchAd(onReward) {
       onReward();
     }).catch(err => {
       console.warn('[pizza-cat] Реклама не показана:', err);
-      if (el.adsNote) el.adsNote.textContent = 'Ролик не досмотрен — награды нет. Попробуй ещё раз!';
+      const msg = 'Ролик не показался (' + describeAdError(err) + '). Игра тут ни при чём — рекламный сервер не отдал ролик. Попробуй ещё раз через минуту.';
+      if (el.adsNote) el.adsNote.textContent = msg;
+      tellUser(msg);
       if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
     });
   }).catch(err => {
     console.warn('[pizza-cat] Реклама недоступна:', err);
-    if (el.adsNote) el.adsNote.textContent = 'Реклама сейчас не отвечает (' + (err && err.message ? err.message : 'ошибка') + '). Подожди пару секунд и попробуй снова.';
+    const msg = 'Реклама сейчас не отвечает (' + describeAdError(err) + '). Подожди пару секунд и попробуй снова.';
+    if (el.adsNote) el.adsNote.textContent = msg;
+    tellUser(msg);
     if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
   });
 }
