@@ -254,20 +254,24 @@ const SFX = (function () {
   };
 })();
 
-// ---------- Мяу-файлы: WAV поверх синтеза (предзагрузка на старте) ----------
+// ---------- Мяу-файлы: WAV с предзагрузкой ----------
 const MEOW = (function () {
   const files = { sad: 'meow-sad.wav', bite: 'meow-bite.wav', boss: 'meow-boss.wav', soft: 'meow-soft.wav' };
   const cache = {};
-  // Предзагрузка: файлы появятся в Network сразу после запуска и не будут тормозить при первом срабатывании
   for (const k in files) {
-    try { const a = new Audio(files[k]); a.preload = 'auto'; a.volume = 0.6; a.load(); cache[k] = a; } catch (e) {}
+    try {
+      const a = new Audio(files[k]);
+      a.preload = 'auto';
+      cache[k] = a;
+    } catch (e) {}
   }
   function play(name) {
     if (!state.sound) return;
-    let a = cache[name];
-    if (!a) { try { a = new Audio(files[name]); a.volume = 0.6; cache[name] = a; } catch (e) { return; } }
+    const a = cache[name];
+    if (!a) return;
     try {
       a.currentTime = 0;
+      a.volume = 0.6;
       const p = a.play();
       if (p && p.catch) p.catch(function () {});
     } catch (e) {}
@@ -275,32 +279,88 @@ const MEOW = (function () {
   return { play: play };
 })();
 
-// ---------- Голос босса (Web Speech API, без файлов и сети) ----------
-const SAY = (function () {
-  const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
-  function say(text) {
-    if (!supported || !state.sound || !text) return;
+// ---------- Голос босса: аудиофайлы, при их отсутствии — Web Speech ----------
+const BOSS_VOICE = (function () {
+  const files = {
+    p1: 'boss-phrase-1.wav', p2: 'boss-phrase-2.wav',
+    p3: 'boss-phrase-3.wav', p4: 'boss-phrase-4.wav', win: 'boss-win.wav',
+  };
+  const cache = {}, ok = {};
+  for (const k in files) {
+    try {
+      const a = new Audio(files[k]);
+      a.preload = 'auto';
+      a.addEventListener('canplaythrough', function () { ok[k] = true; }, { once: true });
+      a.addEventListener('error', function () { ok[k] = false; }, { once: true });
+      a.load();
+      cache[k] = a;
+    } catch (e) { ok[k] = false; }
+  }
+  let speechOk = null, warned = false;
+  function voicesReady() {
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return false;
+    const vs = window.speechSynthesis.getVoices();
+    return !!(vs && vs.length > 0);
+  }
+  function checkSpeech() {
+    if (speechOk !== null) return speechOk;
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      speechOk = false;
+      if (!warned) { warned = true; console.log('[pizza-cat] Web Speech недоступен: босс молчит голосом'); }
+    } else if (voicesReady()) speechOk = true;
+    return speechOk === true;
+  }
+  let primed = false;
+  function prime() {
+    if (primed) return; primed = true;
+    if (!('speechSynthesis' in window)) return;
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+    try {
+      window.speechSynthesis.onvoiceschanged = function () { speechOk = null; checkSpeech(); };
+    } catch (e) {}
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', function once() { prime(); checkSpeech(); }, { once: true });
+  }
+  function speak(text) {
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'ru-RU';
-      u.pitch = 1.4;   // повыше — мультяшно
-      u.rate = 1.05;
-      u.volume = 0.9;
-      const p = window.speechSynthesis.speak(u);
+      const vs = window.speechSynthesis.getVoices();
+      const ru = vs.find(function (v) { return /^ru/i.test(v.lang); });
+      if (ru) u.voice = ru;
+      u.pitch = 1.4; u.rate = 1.05; u.volume = 1;
+      window.speechSynthesis.speak(u);
     } catch (e) {}
+  }
+  function say(fileKey, text) {
+    if (!state.sound) return;
+    if (ok[fileKey] && cache[fileKey]) {
+      try {
+        cache[fileKey].currentTime = 0;
+        cache[fileKey].volume = 1;
+        const p = cache[fileKey].play();
+        if (p && p.catch) p.catch(function () {});
+        return;
+      } catch (e) {}
+    }
+    if (checkSpeech()) speak(text);
   }
   return { say: say };
 })();
 
-// Реплики босса голосом (обычные коты — только облачками, иначе концерт)
 const BOSS_PHRASES = [
   'Кожаный, отдай пиццу!',
   'Это моя пицца! Я её нюхал!',
   'Пицца без кота — деньги на ветер!',
   'У тебя ещё целых восемь кусков!',
 ];
-const BOSS_LOSE_PHRASE = 'Ах ты кожаный! Я ещё вернусь!';
+const BOSS_WIN_PHRASE = 'Ах ты кожаный! Я ещё вернусь!';
 
 // ---------- Спрайты: PNG с прозрачностью или малиновый JPG, вырезанный на лету ----------
 const SPRITE_FILES = {
@@ -388,9 +448,13 @@ function hideSpeech() {
 }
 function showRandomPhrase() {
   if (game.catState !== 'walking') return;
-  const text = (game.catType === 'boss' ? BOSS_PHRASES : CAT_PHRASES)[Math.floor(Math.random() * (game.catType === 'boss' ? BOSS_PHRASES : CAT_PHRASES).length)];
-  showSpeech(text, 2600);
-  if (game.catType === 'boss') SAY.say(text); // голос — только у босса
+  if (game.catType === 'boss') {
+    const ph = BOSS_PHRASES[Math.floor(Math.random() * BOSS_PHRASES.length)];
+    showSpeech(ph, 2600);
+    BOSS_VOICE.say('p' + (BOSS_PHRASES.indexOf(ph) + 1), ph);
+    return;
+  }
+  showSpeech(CAT_PHRASES[Math.floor(Math.random() * CAT_PHRASES.length)], 2600);
 }
 
 // ---------- Кнопка звука ----------
@@ -495,7 +559,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes coinSway{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg)}}
 
 /* ===== Игровое поле: фон-площадка, спрайты, реплики, звук ===== */
-#field{background-color:#100d17;background-image:url('game-bg.jpg?v=2'),linear-gradient(rgba(10,8,18,.45),rgba(10,8,18,.45)),url('game-bg.jpg?v=2');background-position:center,center,center;background-size:auto 100%,100% 100%,cover;background-repeat:no-repeat}
+#field{background-color:#100d17;background-image:url('game-bg.jpg'),linear-gradient(rgba(10,8,18,.45),rgba(10,8,18,.45)),url('game-bg.jpg');background-position:center,center,center;background-size:auto 100%,100% 100%,cover;background-repeat:no-repeat}
 #hud{background:rgba(255,243,224,.94);border-bottom:3px solid #5d2e0c;box-shadow:0 2px 0 rgba(93,46,12,.25)}
 #hud .chip{background:rgba(255,211,59,.85);border:1.5px solid #5d2e0c}
 #pizza{width:118px;font-size:0}
@@ -698,7 +762,7 @@ function spawnCat() {
   game.catagonTimer = catagonInterval();
   game.spawn = SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
   const flip = game.spawn.x > 50 ? 'scaleX(-1)' : '';
-  const spKey = t === 'boss' ? 'boss' : (t === 'ninja' ? 'ninja' : 'walk1');
+  const spKey = t === 'boss' ? 'boss' : (t === 'ninja' && SPRITES.ninja ? 'ninja' : 'walk1');
   if (SPRITES[spKey]) {
     el.catImg.src = SPRITES[spKey];
     el.catImg.classList.remove('hidden');
@@ -721,8 +785,14 @@ function spawnCat() {
   el.cat.classList.add('spawn-pop');
   if (t !== 'boss') el.cat.classList.add('mini');
   hideSpeech();
-  if (t === 'boss') { showBanner('Босс идёт! 🐯'); SFX.boss(); MEOW.play('boss'); SAY.say('Кожаный, отдай пиццу!'); }
-  else if (t === 'normal' && Math.random() < 0.6) MEOW.play('soft');
+  if (t === 'boss') {
+    showBanner('Босс идёт! 🐯');
+    SFX.boss();
+    MEOW.play('boss');
+    BOSS_VOICE.say('p1', BOSS_PHRASES[0]);
+  } else if (t === 'normal' && Math.random() < 0.6) {
+    MEOW.play('soft');
+  }
   updateUI();
 }
 
@@ -824,7 +894,7 @@ function waveCleared() {
   txt += achLines(newAch);
   showBanner(txt);
   SFX.coins();
-  if (game.catType === 'boss') SAY.say(BOSS_LOSE_PHRASE);
+  if (game.catType === 'boss') BOSS_VOICE.say('win', BOSS_WIN_PHRASE);
   game.catState = 'dying';
   game.respawnTimer = 1.2;
   updateMenuButtons();
@@ -1254,7 +1324,6 @@ bind(el.btnAdBoost, 'click', () => watchAd(() => {
 bind(el.btnRevive, 'click', () => watchAd(() => {
   game.slices = 3;
   game.catState = 'retreating';
-  MEOW.play('sad');
   game.retreatTimer = 1.5;
   game.running = true;
   game.paused = false;
