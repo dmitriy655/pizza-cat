@@ -1,5 +1,5 @@
 'use strict';
-/* ===== СПАСИ ПИЦЦУ ОТ КОТА — этап 5: пауза, звуки, вибрация ===== */
+/* ===== СПАСИ ПИЦЦУ ОТ КОТА — этап 6: реклама, бусты, вторая жизнь ===== */
 /* Скрипт самодостаточный: строит интерфейс и стили сам. */
 
 // ---------- Баланс ----------
@@ -10,6 +10,9 @@ const CONFIG = {
   maxSlices: 8, regenWaves: 3, critMult: 2,
   ninjaFromWave: 5, ninjaChance: 0.3,
   bossEvery: 10,
+  // --- реклама ---
+  boostMs: 60 * 60 * 1000,      // час бухгалтера
+  continueSlices: 3,            // сколько пицц возвращаем за "вторую жизнь"
 };
 
 const CAT_TYPES = {
@@ -65,6 +68,7 @@ function loadState() {
     bestWave: Math.max(0, Math.floor(num(s.bestWave, 0))),
     sound: num(s.sound, 1) ? 1 : 0,
     vibro: num(s.vibro, 1) ? 1 : 0,
+    boostUntil: Math.max(0, Math.floor(num(s.boostUntil, 0))),
     upgrades: {
       tap: Math.max(0, Math.floor(num(up.tap, 0))),
       crit: Math.min(3, Math.max(0, Math.floor(num(up.crit, 0)))),
@@ -78,9 +82,11 @@ function saveState() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state
 let state = loadState();
 
 // ---------- Производные показатели ----------
+const boostActive = () => state.boostUntil > Date.now();
+const boostLeftMin = () => Math.max(1, Math.ceil((state.boostUntil - Date.now()) / 60000));
 const tapDamage  = () => 1 + state.upgrades.tap;
 const critChance = () => Math.min(0.4, 0.1 + 0.1 * state.upgrades.crit);
-const incomeRate = () => state.upgrades.vacuum;
+const incomeRate = () => state.upgrades.vacuum * (boostActive() ? 2 : 1);
 const fastStartWave = () => Math.max(2, Math.floor(state.bestWave / 2));
 const fastStartAvailable = () => state.bestWave >= 10;
 
@@ -91,6 +97,9 @@ const game = {
   progress: 0, retreatTimer: 0, respawnTimer: 0, lastFrame: 0,
   wave: 1, slices: CONFIG.maxSlices, coinFrac: 0, spawn: SPAWNS[0],
   catType: 'normal', hitCount: 0,
+  x2Armed: false,      // награда за следующую волну удвоена за рекламу
+  continueUsed: false, // вторая жизнь в этом забеге уже потрачена
+  catSize: 56,
 };
 let pausedRun = false; // забег приостановлен и ожидает в меню
 
@@ -138,6 +147,37 @@ function vibro(pattern) {
   try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
 }
 
+// ---------- Реклама (AdsGram) ----------
+// 1. Зарегистрируйся на adsgram.com, создай рекламный блок типа Rewarded Interstitial.
+// 2. Скопируй Block ID и вставь его ниже в ADS_BLOCK_ID.
+// 3. Перед публикацией поставь ADS_DEV_GRANT = false, иначе награды будут выдаваться бесплатно!
+const ADS_BLOCK_ID = '';     // ← сюда Block ID из Adsgram
+const ADS_DEV_GRANT = true;  // пока true: награда выдаётся без рекламы (для локальных тестов)
+
+let adsgram = null;
+function loadAdSdk() {
+  if (!ADS_BLOCK_ID) return;
+  if (document.getElementById('adsgram-sdk')) return;
+  const s = document.createElement('script');
+  s.id = 'adsgram-sdk';
+  s.src = 'https://sad.adsgram.com/sadx.js';
+  s.async = true;
+  document.head.appendChild(s);
+}
+function watchAd() {
+  if (ADS_BLOCK_ID) {
+    if (!window.Adsgram) { warnOnce('SDK Adsgram ещё не загрузился'); return Promise.resolve(false); }
+    if (!adsgram) {
+      try { adsgram = window.Adsgram.init({ blockId: ADS_BLOCK_ID }); } catch (e) { warnOnce('Adsgram init: ' + e); }
+    }
+    if (!adsgram) return Promise.resolve(false);
+    return adsgram.show().then(() => true).catch(() => false);
+  }
+  // dev-режим без blockId: награда сразу, с пометкой в консоли
+  warnOnce('ADS_BLOCK_ID не задан: награда выдана без рекламы (ADS_DEV_GRANT=' + ADS_DEV_GRANT + ')');
+  return Promise.resolve(ADS_DEV_GRANT);
+}
+
 // ---------- Стили ----------
 const CSS = `
 *{margin:0;padding:0;box-sizing:border-box}
@@ -159,7 +199,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(255,255,255,.75);border-radius:0 0 14px 14px;font-weight:bold;color:#5b3a1e;z-index:5}
 .hud-left,.hud-right{display:flex;gap:10px;align-items:center}
 .chip{background:#fff3bf;border-radius:10px;padding:2px 8px;font-size:13px}
-#shop-btn,#pause-btn{background:#fff;border:1px solid #d9a05f;border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px}
+#shop-btn,#pause-btn,#ad-btn{background:#fff;border:1px solid #d9a05f;border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px}
 #field{position:relative;width:100%;flex:1;overflow:hidden}
 #pizza{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);font-size:84px;z-index:2;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
 #pizza.shake{animation:shake .3s}
@@ -180,13 +220,17 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .float-dmg.miss{font-size:18px;color:#dbe4ff;text-shadow:0 1px 2px #22335d}
 @keyframes floatUp{from{transform:translate(-50%,0);opacity:1}to{transform:translate(-50%,-60px);opacity:0}}
 @keyframes critPop{0%{transform:translate(-50%,0) scale(1.5);opacity:1}30%{transform:translate(-50%,-10px) scale(1.2)}100%{transform:translate(-50%,-70px) scale(1);opacity:0}}
-#shop-overlay,#codex-overlay,#pause-overlay{position:fixed;inset:0;background:rgba(43,26,8,.6);display:flex;align-items:center;justify-content:center;z-index:20}
+#shop-overlay,#codex-overlay,#pause-overlay,#ad-overlay{position:fixed;inset:0;background:rgba(43,26,8,.6);display:flex;align-items:center;justify-content:center;z-index:20}
 .panel{background:#fff8e7;border-radius:18px;padding:22px;max-width:420px;width:92%;max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);text-align:center}
 .panel h2{color:#5b3a1e;margin-bottom:6px}
 .shop-coins{color:#a06a3c;font-weight:bold;margin-bottom:14px}
 .shop-item{border:1px solid #e3c9a5;border-radius:12px;padding:12px;margin-bottom:10px;text-align:left}
 .shop-item .name{font-weight:bold;color:#5b3a1e}
 .shop-item .desc{color:#7a5230;font-size:14px;margin:4px 0 8px}
+.buy-btn{background:#51cf66;color:#fff;border:none;border-radius:10px;padding:9px 16px;font-weight:bold;cursor:pointer;width:100%;font-size:15px}
+.buy-btn:active{transform:translateY(2px)}
+.buy-btn.off{background:#e3c9a5;color:#7a5230}
+.buy-btn.max{background:#e3c9a5;color:#7a5230}
 .codex-entry{border:1px solid #e3c9a5;border-radius:12px;padding:12px;margin-bottom:10px;text-align:left}
 .codex-entry .name{font-weight:bold;color:#5b3a1e;font-size:17px}
 .codex-entry .desc{color:#7a5230;font-size:14px;margin:4px 0}
@@ -246,6 +290,7 @@ function buildUI() {
   el.slices = h('div', null, mid);
   const right = h('div', 'hud-right', hud);
   el.btnPause = h('button', null, right); el.btnPause.id = 'pause-btn'; el.btnPause.textContent = '⏸';
+  el.btnAd = h('button', null, right); el.btnAd.id = 'ad-btn'; el.btnAd.textContent = '📺';
   el.btnShop = h('button', null, right); el.btnShop.id = 'shop-btn'; el.btnShop.textContent = '🛒';
   const field = h('div', null, gs); field.id = 'field'; el.field = field;
   el.pizza = h('div', null, field); el.pizza.id = 'pizza'; el.pizza.textContent = '🍕';
@@ -261,6 +306,7 @@ function buildUI() {
   el.resultText = h('div', 'result-text', rs);
   el.resultNew = h('div', 'new-record hidden', rs);
   el.btnRetry = h('button', 'big-btn', rs); el.btnRetry.textContent = 'Ещё раз';
+  el.btnAdContinue = h('button', 'big-btn fast-btn hidden', rs); el.btnAdContinue.textContent = '📺 Вторая жизнь: +3 🍕';
   el.btnFastResult = h('button', 'big-btn fast-btn hidden', rs);
   el.btnMenu = h('button', 'link-btn', rs); el.btnMenu.textContent = 'В меню';
 
@@ -272,6 +318,15 @@ function buildUI() {
   el.shopList = h('div', null, panel);
   el.btnCloseShop = h('button', 'big-btn', panel); el.btnCloseShop.textContent = 'Продолжить';
   el.shopItems = {};
+
+  // ===== Бонусы за рекламу =====
+  const aov = h('div', 'hidden', document.body); aov.id = 'ad-overlay'; el.adOverlay = aov;
+  const apanel = h('div', 'panel', aov);
+  h('h2', null, apanel).textContent = '📺 Бонусы за рекламу';
+  h('div', 'shop-coins', apanel).textContent = 'Посмотри короткий ролик — получи бонус';
+  el.adList = h('div', null, apanel);
+  el.btnCloseAd = h('button', 'big-btn', apanel); el.btnCloseAd.textContent = 'Продолжить';
+  el.adItems = {};
 
   // ===== Пауза =====
   const pov = h('div', 'hidden', document.body); pov.id = 'pause-overlay'; el.pauseOverlay = pov;
@@ -304,8 +359,9 @@ function updateUI() {
   el.coins.textContent = '💰 ' + Math.floor(state.coins);
   el.wave.textContent = 'Волна ' + game.wave;
   el.slices.textContent = '🍕'.repeat(Math.max(0, game.slices)) || '—';
-  el.income.classList.toggle('hidden', incomeRate() <= 0);
-  el.income.textContent = '🌀 +' + incomeRate() + '/сек';
+  const rate = incomeRate();
+  el.income.classList.toggle('hidden', rate <= 0);
+  el.income.textContent = '🌀 +' + rate + '/сек' + (boostActive() ? ' ⚡x2' : '');
   const pct = Math.max(0, (game.catHP / game.catMaxHP) * 100);
   el.hpFill.style.width = pct + '%';
   el.hpFill.className = pct > 50 ? '' : (pct > 20 ? 'warn' : 'crit');
@@ -324,10 +380,14 @@ function updateMenuButtons() {
 // ---------- Кот ----------
 function placeCat() {
   const s = game.spawn || SPAWNS[0];
-  const x = s.x + (PIZZA.x - s.x) * game.progress;
-  const y = s.y + (PIZZA.y - s.y) * game.progress;
+  const rawX = s.x + (PIZZA.x - s.x) * game.progress;
+  const rawY = s.y + (PIZZA.y - s.y) * game.progress;
+  // кот пятится сколько угодно, но не уезжает за край экрана целиком
+  const fw = el.field.clientWidth || 360;
+  const halfPct = Math.min(45, (game.catSize / 2) / fw * 100);
+  const x = Math.min(100 - halfPct, Math.max(halfPct, rawX));
   el.cat.style.left = x + '%';
-  el.cat.style.top = y + '%';
+  el.cat.style.top = rawY + '%';
 }
 
 function pickCatType() {
@@ -347,6 +407,7 @@ function spawnCat() {
   game.progress = 0;
   game.catState = 'walking';
   game.hitCount = 0;
+  game.catSize = def.size;
   game.spawn = SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
   el.catFace.textContent = def.emoji;
   el.catFace.style.transform = game.spawn.x > 50 ? 'scaleX(-1)' : '';
@@ -393,7 +454,9 @@ function onTap(e) {
 // ---------- Волны ----------
 function waveCleared() {
   const def = CAT_TYPES[game.catType];
-  const reward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward);
+  const doubled = game.x2Armed;
+  game.x2Armed = false;
+  const reward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * (doubled ? 2 : 1));
   state.coins += reward;
   state.bestWave = Math.max(state.bestWave, game.wave);
   const rec = state.codex[game.catType];
@@ -402,7 +465,7 @@ function waveCleared() {
   rec.defeated++;
   saveState();
   if (game.wave % CONFIG.regenWaves === 0 && game.slices < CONFIG.maxSlices) game.slices++;
-  let txt = '+' + reward + ' 💰  Волна ' + game.wave + ' отбита!';
+  let txt = (doubled ? '📺 x2! +' : '+') + reward + ' 💰  Волна ' + game.wave + ' отбита!';
   if (firstMeet) txt += ' Котодекс пополнен!';
   showBanner(txt);
   sfx.reward(); vibro([30, 20, 30]);
@@ -438,6 +501,7 @@ function endRun() {
     '. Рекорд: ' + state.bestWave + '. Кот обиделся. Кот вернётся.';
   el.resultNew.classList.toggle('hidden', !isNew);
   if (isNew) el.resultNew.textContent = '🎉 Новый рекорд: ' + reached + '!';
+  el.btnAdContinue.classList.toggle('hidden', game.continueUsed);
   sfx.over(); vibro([100, 50, 100]);
   updateMenuButtons();
   showScreen('result');
@@ -461,6 +525,8 @@ function startRun(startWave) {
   game.coinFrac = 0;
   game.running = true;
   game.paused = false;
+  game.x2Armed = false;
+  game.continueUsed = false;
   game.lastFrame = performance.now();
   showScreen('game');
   updateMenuButtons();
@@ -502,6 +568,103 @@ function refreshPause() {
 }
 function toggleSound() { state.sound = state.sound ? 0 : 1; saveState(); refreshPause(); if (state.sound) sfx.hit(); }
 function toggleVibro() { state.vibro = state.vibro ? 0 : 1; saveState(); refreshPause(); if (state.vibro) vibro(50); }
+
+// ---------- Бонусы за рекламу ----------
+const AD_ITEMS = {
+  x2: {
+    name: '📺 Награда за волну x2',
+    desc: () => game.x2Armed
+      ? 'Уже включено: отбей следующую волну — награда удвоится.'
+      : 'Следующая отбитая волна принесёт вдвое больше монет.',
+    btn: () => game.x2Armed ? 'Включено ✅'
+      : (!game.running ? 'Только во время забега' : 'Смотреть рекламу'),
+    ready: () => game.running && !game.x2Armed,
+    grant: grantX2,
+  },
+  hour: {
+    name: '⚡ Час бухгалтера',
+    desc: () => boostActive()
+      ? 'Доход Мыша-бухгалтера x2 ещё ' + boostLeftMin() + ' мин.'
+      : 'Доход мыши-бухгалтера x2 на 60 минут, пока игра открыта.',
+    btn: () => boostActive() ? 'Активно: ' + boostLeftMin() + ' мин' : 'Смотреть рекламу',
+    ready: () => !boostActive(),
+    grant: grantHour,
+  },
+};
+
+function openAdPanel() {
+  if (game.running) game.paused = true;
+  refreshAds();
+  el.adOverlay.classList.remove('hidden');
+}
+function closeAdPanel() {
+  el.adOverlay.classList.add('hidden');
+  if (game.running) {
+    game.paused = false;
+    game.lastFrame = performance.now();
+  }
+}
+function refreshAds() {
+  for (const id in AD_ITEMS) {
+    const a = AD_ITEMS[id];
+    if (!el.adItems[id]) {
+      const item = h('div', 'shop-item', el.adList);
+      const nm = h('div', 'name', item);
+      const ds = h('div', 'desc', item);
+      const b = h('button', 'buy-btn', item);
+      bind(b, 'click', () => a.grant());
+      el.adItems[id] = { btn: b, name: nm, desc: ds };
+    }
+    const it = el.adItems[id];
+    it.name.textContent = a.name;
+    it.desc.textContent = a.desc();
+    const ready = a.ready();
+    it.btn.textContent = a.btn();
+    it.btn.disabled = !ready;
+    it.btn.classList.toggle('off', !ready);
+  }
+}
+function grantX2() {
+  if (!AD_ITEMS.x2.ready()) return;
+  watchAd().then(ok => {
+    if (!ok) { closeAdPanel(); showBanner('Реклама не показана — награды нет'); return; }
+    game.x2Armed = true;
+    sfx.reward(); vibro([20, 20]);
+    closeAdPanel();
+    showBanner('📺 Награда за волну x2!');
+    updateUI();
+  });
+}
+function grantHour() {
+  if (!AD_ITEMS.hour.ready()) return;
+  watchAd().then(ok => {
+    if (!ok) { closeAdPanel(); showBanner('Реклама не показана — награды нет'); return; }
+    state.boostUntil = Math.max(Date.now(), state.boostUntil) + CONFIG.boostMs;
+    saveState();
+    sfx.reward(); vibro([20, 20]);
+    closeAdPanel();
+    showBanner('⚡ Час бухгалтера: доход x2!');
+    updateUI();
+  });
+}
+function grantContinue() {
+  watchAd().then(ok => {
+    if (!ok) { el.btnAdContinue.textContent = 'Реклама не показана. Попробовать ещё?'; return; }
+    game.continueUsed = true;
+    el.btnAdContinue.classList.add('hidden');
+    game.slices = CONFIG.continueSlices;
+    game.running = true;
+    pausedRun = false;
+    game.paused = false;
+    game.lastFrame = performance.now();
+    showScreen('game');
+    updateMenuButtons();
+    spawnCat();
+    sfx.reward(); vibro([30, 30, 30]);
+    showBanner('📺 Вторая жизнь! +' + CONFIG.continueSlices + ' 🍕');
+    updateUI();
+  });
+}
 
 // ---------- Магазин ----------
 function openShop() {
@@ -647,6 +810,7 @@ function tick(ts) {
 // ---------- Запуск ----------
 injectStyles();
 buildUI();
+loadAdSdk();
 
 // разблокировка звука первым касанием (политика браузеров)
 document.addEventListener('pointerdown', () => {
@@ -658,9 +822,12 @@ bind(el.btnPlay, 'click', () => { if (pausedRun) resumeRun(); else startRun(1); 
 bind(el.btnFastMenu, 'click', () => startRun(fastStartWave()));
 bind(el.btnFastResult, 'click', () => startRun(fastStartWave()));
 bind(el.btnRetry, 'click', () => startRun(1));
+bind(el.btnAdContinue, 'click', grantContinue);
 bind(el.btnMenu, 'click', () => { showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
 bind(el.btnCloseShop, 'click', closeShop);
+bind(el.btnAd, 'click', openAdPanel);
+bind(el.btnCloseAd, 'click', closeAdPanel);
 bind(el.btnPause, 'click', openPause);
 bind(el.btnResume, 'click', closePause);
 bind(el.btnSound, 'click', toggleSound);
@@ -674,6 +841,7 @@ bind(el.cat, 'pointerdown', onTap);
 bind(el.shopOverlay, 'click', e => { if (e.target === el.shopOverlay) closeShop(); });
 bind(el.pauseOverlay, 'click', e => { if (e.target === el.pauseOverlay) closePause(); });
 bind(el.codexOverlay, 'click', e => { if (e.target === el.codexOverlay) closeCodex(); });
+bind(el.adOverlay, 'click', e => { if (e.target === el.adOverlay) closeAdPanel(); });
 document.addEventListener('dblclick', e => e.preventDefault());
 
 showScreen('menu');
