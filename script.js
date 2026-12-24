@@ -1,5 +1,5 @@
 'use strict';
-/* ===== СПАСИ ПИЦЦУ ОТ КОТА — этап 4: ниндзя, босс, Котодекс ===== */
+/* ===== СПАСИ ПИЦЦУ ОТ КОТА — этап 5: пауза, звуки, вибрация ===== */
 /* Скрипт самодостаточный: строит интерфейс и стили сам. */
 
 // ---------- Баланс ----------
@@ -63,6 +63,8 @@ function loadState() {
   return {
     coins: Math.max(0, Math.floor(num(s.coins, 0))),
     bestWave: Math.max(0, Math.floor(num(s.bestWave, 0))),
+    sound: num(s.sound, 1) ? 1 : 0,
+    vibro: num(s.vibro, 1) ? 1 : 0,
     upgrades: {
       tap: Math.max(0, Math.floor(num(up.tap, 0))),
       crit: Math.min(3, Math.max(0, Math.floor(num(up.crit, 0)))),
@@ -90,6 +92,7 @@ const game = {
   wave: 1, slices: CONFIG.maxSlices, coinFrac: 0, spawn: SPAWNS[0],
   catType: 'normal', hitCount: 0,
 };
+let pausedRun = false; // забег приостановлен и ожидает в меню
 
 // ---------- Предупреждения (без спама) ----------
 const warned = {};
@@ -97,6 +100,42 @@ function warnOnce(msg) { if (!warned[msg]) { warned[msg] = true; console.warn('[
 function bind(node, ev, fn) {
   if (node && typeof node.addEventListener === 'function') node.addEventListener(ev, fn);
   else warnOnce('Не удалось повесить обработчик «' + ev + '»: элемент не найден');
+}
+
+// ---------- Звук (Web Audio, без файлов) ----------
+let audioCtx = null;
+function ac() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  }
+  return audioCtx;
+}
+function beep(freq, dur, type, vol, delay) {
+  if (!state.sound) return;
+  const c = ac(); if (!c) return;
+  const t = c.currentTime + (delay || 0);
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = type || 'square';
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(vol || 0.05, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(c.destination);
+  o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  hit:    () => beep(180, 0.06, 'square', 0.05),
+  crit:   () => { beep(660, 0.08, 'square', 0.06); beep(990, 0.1, 'square', 0.06, 0.07); },
+  miss:   () => beep(120, 0.12, 'sawtooth', 0.04),
+  reward: () => { beep(880, 0.08, 'triangle', 0.06); beep(1320, 0.12, 'triangle', 0.06, 0.08); },
+  boss:   () => { beep(110, 0.3, 'sawtooth', 0.07); beep(82, 0.4, 'sawtooth', 0.07, 0.25); },
+  bite:   () => { beep(300, 0.1, 'sawtooth', 0.06); beep(150, 0.15, 'sawtooth', 0.06, 0.08); },
+  over:   () => { beep(400, 0.2, 'triangle', 0.06); beep(300, 0.2, 'triangle', 0.06, 0.2); beep(200, 0.4, 'triangle', 0.06, 0.4); },
+};
+
+// ---------- Вибрация ----------
+function vibro(pattern) {
+  if (!state.vibro) return;
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
 }
 
 // ---------- Стили ----------
@@ -120,7 +159,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(255,255,255,.75);border-radius:0 0 14px 14px;font-weight:bold;color:#5b3a1e;z-index:5}
 .hud-left,.hud-right{display:flex;gap:10px;align-items:center}
 .chip{background:#fff3bf;border-radius:10px;padding:2px 8px;font-size:13px}
-#shop-btn{background:#fff;border:1px solid #d9a05f;border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px}
+#shop-btn,#pause-btn{background:#fff;border:1px solid #d9a05f;border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px}
 #field{position:relative;width:100%;flex:1;overflow:hidden}
 #pizza{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);font-size:84px;z-index:2;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
 #pizza.shake{animation:shake .3s}
@@ -141,17 +180,22 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .float-dmg.miss{font-size:18px;color:#dbe4ff;text-shadow:0 1px 2px #22335d}
 @keyframes floatUp{from{transform:translate(-50%,0);opacity:1}to{transform:translate(-50%,-60px);opacity:0}}
 @keyframes critPop{0%{transform:translate(-50%,0) scale(1.5);opacity:1}30%{transform:translate(-50%,-10px) scale(1.2)}100%{transform:translate(-50%,-70px) scale(1);opacity:0}}
-#shop-overlay,#codex-overlay{position:fixed;inset:0;background:rgba(43,26,8,.6);display:flex;align-items:center;justify-content:center;z-index:20}
-#shop-panel{background:#fff8e7;border-radius:18px;padding:22px;max-width:420px;width:92%;max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);text-align:center}
-#shop-panel h2{color:#5b3a1e;margin-bottom:6px}
+#shop-overlay,#codex-overlay,#pause-overlay{position:fixed;inset:0;background:rgba(43,26,8,.6);display:flex;align-items:center;justify-content:center;z-index:20}
+.panel{background:#fff8e7;border-radius:18px;padding:22px;max-width:420px;width:92%;max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);text-align:center}
+.panel h2{color:#5b3a1e;margin-bottom:6px}
 .shop-coins{color:#a06a3c;font-weight:bold;margin-bottom:14px}
 .shop-item{border:1px solid #e3c9a5;border-radius:12px;padding:12px;margin-bottom:10px;text-align:left}
 .shop-item .name{font-weight:bold;color:#5b3a1e}
 .shop-item .desc{color:#7a5230;font-size:14px;margin:4px 0 8px}
-.shop-item .codex-counter{color:#a06a3c;font-size:13px;font-weight:bold}
-.buy-btn{background:#e8590c;color:#fff;border:none;border-radius:10px;padding:8px 16px;font-weight:bold;cursor:pointer}
-.buy-btn:disabled{background:#b0a08c;cursor:default}
-.buy-btn.max{background:#f59f00;color:#5b3a1e}
+.codex-entry{border:1px solid #e3c9a5;border-radius:12px;padding:12px;margin-bottom:10px;text-align:left}
+.codex-entry .name{font-weight:bold;color:#5b3a1e;font-size:17px}
+.codex-entry .desc{color:#7a5230;font-size:14px;margin:4px 0}
+.codex-entry .counter{color:#a06a3c;font-size:13px;font-weight:bold}
+.codex-entry.locked{opacity:.55}
+.codex-entry .emoji{font-size:30px;margin-right:8px}
+.opt-btn{background:#f59f00;color:#5b3a1e;border:none;border-radius:10px;padding:9px 16px;font-weight:bold;cursor:pointer;width:100%;margin-top:10px;font-size:15px}
+.opt-btn:active{transform:translateY(2px)}
+.opt-btn.off{background:#e3c9a5;color:#7a5230}
 .result-text{color:#7a5230;font-size:18px;line-height:1.6;margin-bottom:10px}
 .new-record{color:#e8590c;font-weight:bold;font-size:20px;margin-bottom:20px}
 `;
@@ -201,6 +245,7 @@ function buildUI() {
   el.wave = h('div', null, mid);
   el.slices = h('div', null, mid);
   const right = h('div', 'hud-right', hud);
+  el.btnPause = h('button', null, right); el.btnPause.id = 'pause-btn'; el.btnPause.textContent = '⏸';
   el.btnShop = h('button', null, right); el.btnShop.id = 'shop-btn'; el.btnShop.textContent = '🛒';
   const field = h('div', null, gs); field.id = 'field'; el.field = field;
   el.pizza = h('div', null, field); el.pizza.id = 'pizza'; el.pizza.textContent = '🍕';
@@ -221,20 +266,28 @@ function buildUI() {
 
   // ===== Магазин =====
   const ov = h('div', 'hidden', document.body); ov.id = 'shop-overlay'; el.shopOverlay = ov;
-  const panel = h('div', null, ov); panel.id = 'shop-panel';
+  const panel = h('div', 'panel', ov);
   h('h2', null, panel).textContent = '🛒 Лавка';
   el.shopCoins = h('div', 'shop-coins', panel);
   el.shopList = h('div', null, panel);
   el.btnCloseShop = h('button', 'big-btn', panel); el.btnCloseShop.textContent = 'Продолжить';
   el.shopItems = {};
 
+  // ===== Пауза =====
+  const pov = h('div', 'hidden', document.body); pov.id = 'pause-overlay'; el.pauseOverlay = pov;
+  const ppanel = h('div', 'panel', pov);
+  h('h2', null, ppanel).textContent = '⏸ Пауза';
+  el.btnResume = h('button', 'big-btn', ppanel); el.btnResume.textContent = 'Продолжить';
+  el.btnSound = h('button', 'opt-btn', ppanel);
+  el.btnVibro = h('button', 'opt-btn', ppanel);
+  el.btnPauseMenu = h('button', 'link-btn', ppanel); el.btnPauseMenu.textContent = 'В меню (забег сохранится)';
+
   // ===== Котодекс =====
   const cov = h('div', 'hidden', document.body); cov.id = 'codex-overlay'; el.codexOverlay = cov;
-  const cpanel = h('div', null, cov); cpanel.id = 'shop-panel';
+  const cpanel = h('div', 'panel', cov);
   h('h2', null, cpanel).textContent = '📖 Котодекс';
   el.codexList = h('div', null, cpanel);
   el.btnCloseCodex = h('button', 'big-btn', cpanel); el.btnCloseCodex.textContent = 'Закрыть';
-  el.codexItems = {};
 }
 
 function showScreen(name) {
@@ -261,10 +314,11 @@ function updateUI() {
 function updateMenuButtons() {
   el.menuStats.textContent = '💰 ' + Math.floor(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн';
   const ok = fastStartAvailable(), w = fastStartWave();
-  el.btnFastMenu.classList.toggle('hidden', !ok);
+  el.btnFastMenu.classList.toggle('hidden', !ok || pausedRun);
   el.btnFastMenu.textContent = '💨 Быстрый старт: с волны ' + w;
   el.btnFastResult.classList.toggle('hidden', !ok);
   el.btnFastResult.textContent = '💨 Быстрый старт: с волны ' + w;
+  el.btnPlay.textContent = pausedRun ? '▶ Продолжить с волны ' + game.wave : 'Играть';
 }
 
 // ---------- Кот ----------
@@ -298,7 +352,7 @@ function spawnCat() {
   el.catFace.style.transform = game.spawn.x > 50 ? 'scaleX(-1)' : '';
   el.cat.style.opacity = '1';
   el.cat.style.fontSize = def.size + 'px';
-  if (t === 'boss') showBanner('🐯 Босс идёт!');
+  if (t === 'boss') { showBanner('🐯 Босс идёт!'); sfx.boss(); vibro([60, 60, 60]); }
   updateUI();
 }
 
@@ -321,6 +375,7 @@ function onTap(e) {
     el.cat.classList.remove('dodge');
     void el.cat.offsetWidth;
     el.cat.classList.add('dodge');
+    sfx.miss(); vibro(40);
     return;
   }
   const isCrit = Math.random() < critChance();
@@ -330,6 +385,7 @@ function onTap(e) {
   void el.cat.offsetWidth;
   el.cat.classList.add('hit');
   spawnFloat('-' + Math.round(tapDamage() * (isCrit ? CONFIG.critMult : 1)), isCrit ? 'crit' : '');
+  if (isCrit) { sfx.crit(); vibro([20, 30, 20]); } else { sfx.hit(); vibro(15); }
   if (game.catHP <= 0) waveCleared();
   updateUI();
 }
@@ -349,6 +405,7 @@ function waveCleared() {
   let txt = '+' + reward + ' 💰  Волна ' + game.wave + ' отбита!';
   if (firstMeet) txt += ' Котодекс пополнен!';
   showBanner(txt);
+  sfx.reward(); vibro([30, 20, 30]);
   game.catState = 'dying';
   game.respawnTimer = 1.2;
   updateMenuButtons();
@@ -360,6 +417,7 @@ function catBites() {
   el.pizza.classList.remove('shake');
   void el.pizza.offsetWidth;
   el.pizza.classList.add('shake');
+  sfx.bite(); vibro(80);
   if (game.slices <= 0) { endRun(); return; }
   game.catState = 'retreating';
   game.retreatTimer = 1.5;
@@ -367,6 +425,7 @@ function catBites() {
 
 function endRun() {
   game.running = false;
+  pausedRun = false;
   el.cat.style.opacity = '0';
   const reached = game.wave;
   const isNew = reached > state.bestWave;
@@ -379,6 +438,7 @@ function endRun() {
     '. Рекорд: ' + state.bestWave + '. Кот обиделся. Кот вернётся.';
   el.resultNew.classList.toggle('hidden', !isNew);
   if (isNew) el.resultNew.textContent = '🎉 Новый рекорд: ' + reached + '!';
+  sfx.over(); vibro([100, 50, 100]);
   updateMenuButtons();
   showScreen('result');
 }
@@ -395,6 +455,7 @@ function showBanner(text) {
 
 // ---------- Забег ----------
 function startRun(startWave) {
+  pausedRun = false;
   game.wave = Math.max(1, Math.floor(startWave || 1));
   game.slices = CONFIG.maxSlices;
   game.coinFrac = 0;
@@ -402,9 +463,45 @@ function startRun(startWave) {
   game.paused = false;
   game.lastFrame = performance.now();
   showScreen('game');
+  updateMenuButtons();
   spawnCat();
   if (game.wave > 1 && game.wave % CONFIG.bossEvery !== 0) showBanner('💨 Быстрый старт: волна ' + game.wave);
 }
+
+function resumeRun() {
+  pausedRun = false;
+  game.paused = false;
+  game.lastFrame = performance.now();
+  showScreen('game');
+  updateMenuButtons();
+}
+
+// ---------- Пауза ----------
+function openPause() {
+  if (!game.running || game.paused) return;
+  game.paused = true;
+  refreshPause();
+  el.pauseOverlay.classList.remove('hidden');
+}
+function closePause() {
+  el.pauseOverlay.classList.add('hidden');
+  game.paused = false;
+  game.lastFrame = performance.now();
+}
+function pauseToMenu() {
+  el.pauseOverlay.classList.add('hidden');
+  pausedRun = true;
+  showScreen('menu');
+  updateMenuButtons();
+}
+function refreshPause() {
+  el.btnSound.textContent = state.sound ? '🔊 Звук: включён' : '🔇 Звук: выключен';
+  el.btnSound.classList.toggle('off', !state.sound);
+  el.btnVibro.textContent = state.vibro ? '📳 Вибрация: включена' : '📳 Вибрация: выключена';
+  el.btnVibro.classList.toggle('off', !state.vibro);
+}
+function toggleSound() { state.sound = state.sound ? 0 : 1; saveState(); refreshPause(); if (state.sound) sfx.hit(); }
+function toggleVibro() { state.vibro = state.vibro ? 0 : 1; saveState(); refreshPause(); if (state.vibro) vibro(50); }
 
 // ---------- Магазин ----------
 function openShop() {
@@ -456,49 +553,59 @@ function buy(id) {
   state.coins -= c;
   state.upgrades[id] = lvl + 1;
   saveState();
+  sfx.reward(); vibro([20, 20]);
   refreshShop();
   updateUI();
 }
 
 // ---------- Котодекс ----------
-function openCodex() { refreshCodex(); el.codexOverlay.classList.remove('hidden'); }
-function closeCodex() { el.codexOverlay.classList.add('hidden'); }
+function openCodex() {
+  refreshCodex();
+  el.codexOverlay.classList.remove('hidden');
+}
+function closeCodex() {
+  el.codexOverlay.classList.add('hidden');
+}
 function refreshCodex() {
+  el.codexList.innerHTML = '';
   for (const id in CAT_TYPES) {
     const def = CAT_TYPES[id], rec = state.codex[id];
-    if (!el.codexItems[id]) {
-      const item = h('div', 'shop-item', el.codexList);
-      const nm = h('div', 'name', item);
-      const ds = h('div', 'desc', item);
-      const cn = h('div', 'codex-counter', item);
-      el.codexItems[id] = { name: nm, desc: ds, counter: cn };
-    }
-    const it = el.codexItems[id];
+    const entry = h('div', 'codex-entry' + (rec.met ? '' : ' locked'), el.codexList);
+    const nm = h('div', 'name', entry);
+    const ds = h('div', 'desc', entry);
+    const ct = h('div', 'counter', entry);
     if (rec.met) {
-      it.name.textContent = def.emoji + ' ' + def.name;
-      it.desc.textContent = def.desc;
-      it.counter.textContent = 'Побеждено: ' + rec.defeated;
+      nm.innerHTML = '<span class="emoji">' + def.emoji + '</span>' + def.name;
+      ds.textContent = def.desc;
+      ct.textContent = 'Побеждено: ' + rec.defeated;
     } else {
-      it.name.textContent = '❓ ???';
-      it.desc.textContent = 'Ещё не встречался. Побей его в бою!';
-      it.counter.textContent = '';
+      nm.innerHTML = '<span class="emoji">❓</span>???';
+      ds.textContent = 'Этот кот ещё не встречался. Выйди в бой и познакомься!';
+      ct.textContent = ' ';
     }
   }
 }
 
 // ---------- Сброс прогресса (двухступенчатый) ----------
-let resetArmed = false;
+let resetArmed = false, resetTimer = null;
 function onReset() {
   if (!resetArmed) {
     resetArmed = true;
     el.btnReset.textContent = 'Точно стереть всё? Нажми ещё раз';
+    resetTimer = setTimeout(() => {
+      resetArmed = false;
+      el.btnReset.textContent = 'Сбросить прогресс';
+    }, 3000);
   } else {
+    clearTimeout(resetTimer);
     resetArmed = false;
+    pausedRun = false;
+    game.running = false;
     try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
     state = loadState();
     el.btnReset.textContent = 'Сбросить прогресс';
     updateMenuButtons();
-    refreshCodex();
+    refreshShop();
     showBanner('Прогресс сброшен. С чистого листа!');
   }
 }
@@ -541,19 +648,32 @@ function tick(ts) {
 injectStyles();
 buildUI();
 
-bind(el.btnPlay, 'click', () => startRun(1));
+// разблокировка звука первым касанием (политика браузеров)
+document.addEventListener('pointerdown', () => {
+  const c = ac();
+  if (c && c.state === 'suspended') c.resume();
+});
+
+bind(el.btnPlay, 'click', () => { if (pausedRun) resumeRun(); else startRun(1); });
 bind(el.btnFastMenu, 'click', () => startRun(fastStartWave()));
 bind(el.btnFastResult, 'click', () => startRun(fastStartWave()));
 bind(el.btnRetry, 'click', () => startRun(1));
 bind(el.btnMenu, 'click', () => { showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
 bind(el.btnCloseShop, 'click', closeShop);
-bind(el.shopOverlay, 'click', e => { if (e.target === el.shopOverlay) closeShop(); });
+bind(el.btnPause, 'click', openPause);
+bind(el.btnResume, 'click', closePause);
+bind(el.btnSound, 'click', toggleSound);
+bind(el.btnVibro, 'click', toggleVibro);
+bind(el.btnPauseMenu, 'click', pauseToMenu);
 bind(el.btnCodex, 'click', openCodex);
 bind(el.btnCloseCodex, 'click', closeCodex);
-bind(el.codexOverlay, 'click', e => { if (e.target === el.codexOverlay) closeCodex(); });
 bind(el.btnReset, 'click', onReset);
 bind(el.cat, 'pointerdown', onTap);
+// клик по тёмному фону закрывает оверлеи
+bind(el.shopOverlay, 'click', e => { if (e.target === el.shopOverlay) closeShop(); });
+bind(el.pauseOverlay, 'click', e => { if (e.target === el.pauseOverlay) closePause(); });
+bind(el.codexOverlay, 'click', e => { if (e.target === el.codexOverlay) closeCodex(); });
 document.addEventListener('dblclick', e => e.preventDefault());
 
 showScreen('menu');
