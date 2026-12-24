@@ -366,18 +366,31 @@ const BOSS_VOICE = (function () {
       window.speechSynthesis.speak(u);
     } catch (e) {}
   }
-  function say(fileKey, text) {
-    if (!state.sound) return;
-    if (ok[fileKey] && cache[fileKey]) {
+  let current = null;
+  function isBusy() { return !!(current && !current.paused); }
+  function stopCurrent() {
+    if (!current) return;
+    try { current.pause(); } catch (e) {}
+    current = null;
+  }
+  function say(fileKey, text, force) {
+    if (!state.sound) return false;
+    if (isBusy() && !force) return false;
+    const a = cache[fileKey];
+    if (a) {
       try {
-        cache[fileKey].currentTime = 0;
-        cache[fileKey].volume = 1;
-        const p = cache[fileKey].play();
-        if (p && p.catch) p.catch(function () {});
-        return;
+        stopCurrent();
+        a.currentTime = 0;
+        a.volume = 1;
+        current = a;
+        a.onended = function () { if (current === a) current = null; };
+        const p = a.play();
+        if (p && p.catch) p.catch(function () { if (current === a) current = null; });
+        return true;
       } catch (e) {}
     }
-    if (checkSpeech()) speak(text);
+    if (checkSpeech()) { speak(text); return true; }
+    return false;
   }
   return { say: say };
 })();
@@ -451,8 +464,8 @@ function showRandomPhrase() {
   if (game.catType === 'boss') {
     const idx = Math.floor(Math.random() * BOSS_TALK.length);
     const text = BOSS_TALK[idx];
+    if (!BOSS_VOICE.say('p' + (idx + 1), text)) return;
     showSpeech(text, 2600);
-    BOSS_VOICE.say('p' + (idx + 1), text);
     return;
   }
   showSpeech(CAT_PHRASES[Math.floor(Math.random() * CAT_PHRASES.length)], 2600);
@@ -786,7 +799,7 @@ function spawnCat() {
   el.cat.classList.add('spawn-pop');
   if (t !== 'boss') el.cat.classList.add('mini');
   hideSpeech();
-  if (t === 'boss') { showBanner('Босс идёт! 🐯'); SFX.boss(); MEOW.play('boss'); BOSS_VOICE.say('p1', 'Кожаный, отдай пиццу!'); } else if (t === 'normal' && Math.random() < 0.6) { MEOW.play('soft'); }
+  if (t === 'boss') { showBanner('Босс идёт! 🐯'); SFX.boss(); MEOW.play('boss'); BOSS_VOICE.say('p1', 'Кожаный, отдай пиццу!', true); game.speechT = 4.5 + Math.random() * 2; } else if (t === 'normal' && Math.random() < 0.6) { MEOW.play('soft'); }
   updateUI();
 }
 
@@ -879,7 +892,7 @@ function waveCleared() {
   const firstMeet = !rec.met;
   rec.met = 1;
   rec.defeated++;
-  if (game.catType === 'boss') BOSS_VOICE.say('win', BOSS_WIN_PHRASE);
+  if (game.catType === 'boss') BOSS_VOICE.say('win', BOSS_WIN_PHRASE, true);
   saveState();
   const newAch = checkAchievements();
   if (game.wave % CONFIG.regenWaves === 0 && game.slices < CONFIG.maxSlices) game.slices++;
