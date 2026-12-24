@@ -1,5 +1,5 @@
 'use strict';
-/* ===== СПАСИ ПИЦЦУ ОТ КОТА — этап 5: реклама AdsGram ===== */
+/* ===== СПАСИ ПИЦЦУ ОТ КОТА — этап 6: Котоспех (достижения) ===== */
 /* Скрипт самодостаточный: строит интерфейс и стили сам. */
 
 // ---------- Баланс ----------
@@ -62,6 +62,9 @@ function loadState() {
   const up = s.upgrades || {};
   const cx = s.codex || {};
   const codex = {};
+  const achOut = {};
+  const savedAch = s.ach || {};
+  for (const k in savedAch) if (savedAch[k]) achOut[k] = 1;
   for (const id in CAT_TYPES) {
     const v = cx[id] || {};
     codex[id] = { met: v.met ? 1 : 0, defeated: Math.max(0, Math.floor(num(v.defeated, 0))) };
@@ -76,6 +79,10 @@ function loadState() {
       vacuum: Math.max(0, Math.floor(num(up.vacuum, 0))),
     },
     codex: codex,
+    ach: achOut,
+    revives: Math.max(0, Math.floor(num(s.revives, 0))),
+    x2Count: Math.max(0, Math.floor(num(s.x2Count, 0))),
+    coinsEarned: Math.max(0, Math.floor(num(s.coinsEarned, 0))),
   };
 }
 function saveState() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {} }
@@ -89,6 +96,44 @@ const boostActive = () => state.boostUntil > Date.now();
 const incomeRate = () => state.upgrades.vacuum * (boostActive() ? 2 : 1);
 const fastStartWave = () => Math.max(2, Math.floor(state.bestWave / 2));
 const fastStartAvailable = () => state.bestWave >= 10;
+
+// ---------- Котоспех (достижения) ----------
+// Каждое достижение — только ЧТЕНИЕ состояния игры и запись в свой раздел сейва.
+// Никаких побочных эффектов: будущие дополнения ничего не сломают.
+function totalDefeated() { let t = 0; for (const id in state.codex) t += state.codex[id].defeated; return t; }
+function totalUpgradeLevels() { let t = 0; for (const id in state.upgrades) t += state.upgrades[id]; return t; }
+
+const ACHIEVEMENTS = [
+  { id: 'wave10',    emoji: '🐾', name: 'Разминка для лапок',  desc: 'Дойти до волны 10',            goal: 10,  cur: () => state.bestWave },
+  { id: 'wave25',    emoji: '🍽️', name: 'Середина застолья',   desc: 'Дойти до волны 25',            goal: 25,  cur: () => state.bestWave },
+  { id: 'wave50',    emoji: '🥈', name: 'Полсотни прогнанных', desc: 'Дойти до волны 50',            goal: 50,  cur: () => state.bestWave },
+  { id: 'wave100',   emoji: '⚡', name: 'Быстрые лапки',       desc: 'Дойти до волны 100',           goal: 100, cur: () => state.bestWave },
+  { id: 'boss1',     emoji: '🎯', name: 'Первый толстяк',      desc: 'Прогнать кота-босса',          goal: 1,   cur: () => state.codex.boss.defeated },
+  { id: 'boss10',    emoji: '👑', name: 'Боссоборец',          desc: 'Прогнать 10 боссов',           goal: 10,  cur: () => state.codex.boss.defeated },
+  { id: 'boss25',    emoji: '🗿', name: 'Гроза толстяков',     desc: 'Прогнать 25 боссов',           goal: 25,  cur: () => state.codex.boss.defeated },
+  { id: 'ninja25',   emoji: '🥷', name: 'Ловец ниндзя',        desc: 'Прогнать 25 котов-ниндзя',     goal: 25,  cur: () => state.codex.ninja.defeated },
+  { id: 'cats50',    emoji: '🧹', name: 'Массовая оборона',    desc: 'Прогнать 50 котов за всё время', goal: 50,  cur: totalDefeated },
+  { id: 'cats250',   emoji: '🦸', name: 'Мяумоборец',          desc: 'Прогнать 250 котов за всё время', goal: 250, cur: totalDefeated },
+  { id: 'upg10',     emoji: '🔧', name: 'Мастер апгрейдов',    desc: 'Купить 10 уровней улучшений',  goal: 10,  cur: totalUpgradeLevels },
+  { id: 'critmax',   emoji: '✨', name: 'Тапок века',          desc: 'Прокачать Тапок правосудия до максимума', goal: 3, cur: () => state.upgrades.crit },
+  { id: 'coins1000', emoji: '💰', name: 'Жирный кошелёк',      desc: 'Заработать 1000 монет за всё время', goal: 1000, cur: () => state.coinsEarned },
+  { id: 'revive1',   emoji: '💫', name: 'Девятая жизнь',       desc: 'Воспользоваться второй жизнью', goal: 1,   cur: () => state.revives },
+  { id: 'x2five',    emoji: '📺', name: 'Двойная порция',      desc: 'Активировать ×2 за волну 5 раз', goal: 5,  cur: () => state.x2Count },
+];
+
+// Возвращает только что открытые достижения. Молча вызывается где угодно —
+// если ничего нового не открылось, не делает вообще ничего.
+function checkAchievements() {
+  const fresh = [];
+  for (const a of ACHIEVEMENTS) {
+    if (!state.ach[a.id] && a.cur() >= a.goal) {
+      state.ach[a.id] = 1;
+      fresh.push(a);
+    }
+  }
+  if (fresh.length) saveState();
+  return fresh;
+}
 
 // ---------- Состояние игры ----------
 const game = {
@@ -143,7 +188,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #hp-fill{height:100%;width:100%;background:#51cf66;border-radius:4px;transition:width .15s,background .3s}
 #hp-fill.warn{background:#ffd43b}
 #hp-fill.crit{background:#ff6b6b}
-#banner{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);background:rgba(43,26,8,.85);color:#ffd43b;font-size:20px;font-weight:bold;padding:14px 26px;border-radius:12px;z-index:10;white-space:nowrap;opacity:0;transition:opacity .3s;pointer-events:none}
+#banner{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);background:rgba(43,26,8,.85);color:#ffd43b;font-size:20px;font-weight:bold;padding:14px 26px;border-radius:12px;z-index:10;white-space:pre-line;max-width:86%;opacity:0;transition:opacity .3s;pointer-events:none}
 #banner.show{opacity:1}
 .float-dmg{position:absolute;z-index:9;font-size:20px;font-weight:bold;color:#fff;text-shadow:0 0 3px #3d2410,0 1px 2px #3d2410,0 -1px 2px #3d2410,1px 0 2px #3d2410,-1px 0 2px #3d2410;pointer-events:none;animation:floatUp .8s ease-out forwards}
 .float-dmg.crit{font-size:30px;color:#ff1f3d;text-shadow:0 0 10px #ffd43b,0 0 18px #ffd43b,0 2px 3px #3d2410;animation:critPop .9s ease-out forwards}
@@ -171,6 +216,9 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #btn-resume{margin-top:12px}
 .result-text{color:#7a5230;font-size:18px;line-height:1.6;margin-bottom:10px}
 .new-record{color:#e8590c;font-weight:bold;font-size:20px;margin-bottom:20px}
+.menu-btn{background:#ffd43b;color:#5b3a1e;border:none;border-radius:14px;font-size:18px;font-weight:bold;padding:12px 36px;cursor:pointer;box-shadow:0 4px 0 #d9a800;margin-top:14px}
+.menu-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #d9a800}
+.ach-item.locked{opacity:.6}
 `;
 
 function injectStyles() {
@@ -205,7 +253,7 @@ function buildUI() {
   el.menuStats = h('div', 'stats', menu);
   el.btnPlay = h('button', 'big-btn', menu); el.btnPlay.textContent = 'Играть';
   el.btnFastMenu = h('button', 'big-btn fast-btn hidden', menu);
-  el.btnCodex = h('button', 'link-btn', menu); el.btnCodex.textContent = '📖 Котодекс';
+  el.btnCodex = h('button', 'menu-btn', menu); el.btnCodex.textContent = '🏆 Котоспех';
   el.btnReset = h('button', 'link-btn danger', menu); el.btnReset.textContent = 'Сбросить прогресс';
 
   // ===== Игра =====
@@ -257,10 +305,11 @@ function buildUI() {
   el.btnCloseShop = h('button', 'big-btn', panel); el.btnCloseShop.textContent = 'Продолжить';
   el.shopItems = {};
 
-  // ===== Котодекс =====
+  // ===== Котоспех =====
   const cov = h('div', 'hidden', document.body); cov.id = 'codex-overlay'; el.codexOverlay = cov;
   const cpanel = h('div', null, cov); cpanel.id = 'shop-panel';
-  h('h2', null, cpanel).textContent = '📖 Котодекс';
+  h('h2', null, cpanel).textContent = '🏆 Котоспех';
+  h('div', 'ads-note', cpanel).textContent = 'Коты и кошачьи достижения';
   el.codexList = h('div', null, cpanel);
   el.btnCloseCodex = h('button', 'big-btn', cpanel); el.btnCloseCodex.textContent = 'Закрыть';
   el.codexItems = {};
@@ -387,6 +436,7 @@ function waveCleared() {
   const doubled = game.x2Next;
   if (doubled) { reward *= 2; game.x2Next = false; }
   state.coins += reward;
+  state.coinsEarned += reward;
   state.bestWave = Math.max(state.bestWave, game.wave);
   const rec = state.codex[game.catType];
   const firstMeet = !rec.met;
@@ -394,9 +444,11 @@ function waveCleared() {
   rec.defeated++;
   saveState();
   if (game.wave % CONFIG.regenWaves === 0 && game.slices < CONFIG.maxSlices) game.slices++;
+  const waveAch = checkAchievements();
   let txt = '+' + reward + ' 💰  Волна ' + game.wave + ' отбита!';
   if (doubled) txt = '📺 ×2! ' + txt;
-  if (firstMeet) txt += ' Котодекс пополнен!';
+  if (firstMeet) txt += '\n📖 Новый кот в Котоспехе!';
+  for (const a of waveAch) txt += '\n🏆 Достижение: ' + a.emoji + ' ' + a.name;
   showBanner(txt);
   game.catState = 'dying';
   game.respawnTimer = 1.2;
@@ -437,10 +489,11 @@ function showBanner(text) {
   el.banner.textContent = text;
   el.banner.classList.remove('hidden');
   requestAnimationFrame(() => el.banner.classList.add('show'));
+  const dur = text.indexOf('\n') >= 0 ? 2200 : 1400;
   setTimeout(() => {
     el.banner.classList.remove('show');
     setTimeout(() => el.banner.classList.add('hidden'), 400);
-  }, 1400);
+  }, dur);
 }
 
 // ---------- Забег ----------
@@ -525,32 +578,54 @@ function buy(id) {
   state.coins -= c;
   state.upgrades[id] = lvl + 1;
   saveState();
+  const buyAch = checkAchievements();
   refreshShop();
   updateUI();
+  if (buyAch.length) showBanner('🏆 Котоспех: ' + buyAch.map(a => a.emoji + ' ' + a.name).join(' · '));
 }
 
-// ---------- Котодекс ----------
+// ---------- Котоспех ----------
 function openCodex() { refreshCodex(); el.codexOverlay.classList.remove('hidden'); }
 function closeCodex() { el.codexOverlay.classList.add('hidden'); }
 function refreshCodex() {
+  el.codexList.innerHTML = '';
+  // Достижения
+  const done = ACHIEVEMENTS.filter(a => state.ach[a.id]).length;
+  h('div', 'codex-counter', el.codexList).textContent = '🏆 Открыто: ' + done + ' из ' + ACHIEVEMENTS.length;
+  for (const a of ACHIEVEMENTS) {
+    const unlocked = !!state.ach[a.id];
+    const item = h('div', 'shop-item ach-item' + (unlocked ? '' : ' locked'), el.codexList);
+    const nm = h('div', 'name', item);
+    const ds = h('div', 'desc', item);
+    const cn = h('div', 'codex-counter', item);
+    if (unlocked) {
+      nm.textContent = a.emoji + ' ' + a.name;
+      ds.textContent = a.desc;
+      cn.textContent = '✅ Получено';
+    } else {
+      nm.textContent = '🔒 ???';
+      ds.textContent = 'Секретно. Подсказка: ' + a.desc;
+      cn.textContent = 'Прогресс: ' + Math.min(a.goal, a.cur()) + ' / ' + a.goal;
+    }
+  }
+  // Коты
+  h('div', 'codex-counter', el.codexList).textContent = '🐱 Коты';
+  el.codexItems = {};
   for (const id in CAT_TYPES) {
     const def = CAT_TYPES[id], rec = state.codex[id];
-    if (!el.codexItems[id]) {
-      const item = h('div', 'shop-item', el.codexList);
-      const nm = h('div', 'name', item);
-      const ds = h('div', 'desc', item);
-      const cn = h('div', 'codex-counter', item);
-      el.codexItems[id] = { name: nm, desc: ds, counter: cn };
-    }
-    const it = el.codexItems[id];
+    const item = h('div', 'shop-item', el.codexList);
+    const nm = h('div', 'name', item);
+    const ds = h('div', 'desc', item);
+    const cn = h('div', 'codex-counter', item);
+    el.codexItems[id] = { name: nm, desc: ds, counter: cn };
     if (rec.met) {
-      it.name.textContent = def.emoji + ' ' + def.name;
-      it.desc.textContent = def.desc;
-      it.counter.textContent = 'Побеждено: ' + rec.defeated;
+      nm.textContent = def.emoji + ' ' + def.name;
+      ds.textContent = def.desc;
+      cn.textContent = 'Побеждено: ' + rec.defeated;
     } else {
-      it.name.textContent = '❓ ???';
-      it.desc.textContent = 'Ещё не встречался. Побей его в бою!';
-      it.counter.textContent = '';
+      nm.textContent = '❓ ???';
+      ds.textContent = 'Ещё не встречался. Побей его в бою!';
+      cn.textContent = '';
     }
   }
 }
@@ -585,7 +660,10 @@ function tick(ts) {
       const add = Math.floor(game.coinFrac);
       game.coinFrac -= add;
       state.coins += add;
+      state.coinsEarned += add;
       saveState();
+      const incAch = checkAchievements();
+      if (incAch.length) showBanner('🏆 Котоспех: ' + incAch.map(a => a.emoji + ' ' + a.name).join(' · '));
     }
   }
 
@@ -689,54 +767,49 @@ function tellUser(msg) {
 function watchAd(onReward) {
   if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
   const wasRunning = game.running;
+  let settled = false;  // исход решён: награда или ошибка — второй раз не сработает
+  let started = false;  // первый кадр ролика показан
+
   ensureAds().then(ctrl => {
     if (wasRunning) game.paused = true;
-    // Таймаут охраняет только загрузку ролика. Как только SDK показал
-    // первый кадр (событие onStart) — ролик пошёл, таймаут снимаем:
-    // раньше он «стрелял» во время просмотра и обрывал показ.
-    let loadTimer = null;
-    let started = false;
-    let failed = false;
-    const onStart = () => {
-      started = true;
-      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
-    };
-    const onErr = ev => console.warn('[pizza-cat] Ошибка показа рекламы:', ev);
-    const off = () => {
-      try { ctrl.removeEventListener('onStart', onStart); } catch (e) {}
-      try { ctrl.removeEventListener('onError', onErr); } catch (e) {}
-    };
-    try { ctrl.addEventListener('onStart', onStart); } catch (e) {}
-    try { ctrl.addEventListener('onError', onErr); } catch (e) {}
-    const unpause = () => {
-      if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
-    };
-    loadTimer = setTimeout(() => {
-      loadTimer = null;
-      if (started) return;
-      failed = true;
-      adsController = null; // контроллер завис — следующий тап начнёт с чистого
-      off();
-      const msg = 'Ролик не загрузился за 12 секунд — вероятно, у AdsGram сейчас нет доступной рекламы. Попробуй ещё раз через минуту.';
+    // Часовой охраняет только ЗАГРУЗКУ: если первый кадр не показался за 12 секунд —
+    // считаем сбой. Как только ролик начался, часовой снимается: сам показ длится
+    // дольше 12 секунд, и это нормально.
+    const watchdog = setTimeout(() => {
+      if (started || settled) return;
+      settled = true;
+      adsController = null; // сброс контроллера: следующий тап начнёт с чистого
+      console.warn('[pizza-cat] show() не ответил за 12 сек');
+      const msg = 'Ролик не показался (нет ответа за 12 сек — вероятно, нет доступной рекламы). Рекламный сервер не отдал ролик — попробуй ещё раз через минуту.';
       if (el.adsNote) el.adsNote.textContent = msg;
       tellUser(msg);
-      unpause();
+      if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
     }, 12000);
+
+    // onStart приходит от SDK, когда показан первый кадр баннера
+    try {
+      if (typeof ctrl.addCallbacks === 'function') {
+        ctrl.addCallbacks({ onStart: () => { started = true; clearTimeout(watchdog); } });
+      }
+    } catch (e) {}
+
     return ctrl.show().then(() => {
-      off();
-      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
-      if (failed) return; // таймаут уже сработал — награду не выдаём дважды
-      unpause();
+      started = true;
+      clearTimeout(watchdog);
+      if (settled) return; // часовой уже сработал — награду не дублируем
+      if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
       onReward();
     }).catch(err => {
-      off();
-      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
-      adsController = null; // сбрасываем контроллер, чтобы следующий показ был свежим
-      unpause();
+      started = true;
+      clearTimeout(watchdog);
+      if (settled) return;
+      settled = true;
+      adsController = null;
       console.warn('[pizza-cat] Реклама не показана:', err);
-      const msg = 'Ролик не показался (' + describeAdError(err) + '). Рекламный сервер не отдал ролик — попробуй ещё раз через минуту.';
+      const msg = 'Ролик не показался (' + describeAdError(err) + '). Игра тут ни при чём — рекламный сервер не отдал ролик. Попробуй ещё раз через минуту.';
       if (el.adsNote) el.adsNote.textContent = msg;
       tellUser(msg);
+      if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
     });
   }).catch(err => {
     console.warn('[pizza-cat] Реклама недоступна:', err);
@@ -782,8 +855,13 @@ bind(el.btnCloseAds, 'click', closeAds);
 bind(el.adsOverlay, 'click', e => { if (e.target === el.adsOverlay) closeAds(); });
 bind(el.btnAdX2, 'click', () => watchAd(() => {
   game.x2Next = true;
+  state.x2Count++;
+  const x2Ach = checkAchievements();
+  saveState();
   closeAds();
-  showBanner('📺 ×2 активно: следующая отбита волна даст двойные монеты!');
+  let txt = '📺 ×2 активно: следующая отбита волна даст двойные монеты!';
+  for (const a of x2Ach) txt += '\n🏆 Достижение: ' + a.emoji + ' ' + a.name;
+  showBanner(txt);
 }));
 bind(el.btnAdBoost, 'click', () => watchAd(() => {
   state.boostUntil = Date.now() + 60 * 60 * 1000;
@@ -798,8 +876,13 @@ bind(el.btnRevive, 'click', () => watchAd(() => {
   game.running = true;
   game.paused = false;
   game.lastFrame = performance.now();
+  state.revives++;
+  const reviveAch = checkAchievements();
+  saveState();
   showScreen('game');
-  showBanner('❤️ Вторая жизнь! +3 пиццы, волна продолжается');
+  let txt = '❤️ Вторая жизнь! +3 пиццы, волна продолжается';
+  for (const a of reviveAch) txt += '\n🏆 Достижение: ' + a.emoji + ' ' + a.name;
+  showBanner(txt);
 }));
 bind(el.btnCloseShop, 'click', closeShop);
 bind(el.shopOverlay, 'click', e => { if (e.target === el.shopOverlay) closeShop(); });
