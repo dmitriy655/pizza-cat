@@ -1,5 +1,5 @@
 'use strict';
-/* ===== СПАСИ ПИЦЦУ ОТ КОТА — этап 4: ниндзя, босс, Котодекс ===== */
+/* ===== СПАСИ ПИЦЦУ ОТ КОТА — этап 5: реклама AdsGram ===== */
 /* Скрипт самодостаточный: строит интерфейс и стили сам. */
 
 // ---------- Баланс ----------
@@ -257,7 +257,8 @@ function buildUI() {
   const aov = h('div', 'hidden', document.body); aov.id = 'ads-overlay'; el.adsOverlay = aov;
   const apanel = h('div', null, aov); apanel.id = 'ads-panel';
   h('h2', null, apanel).textContent = '📺 Бонусы за рекламу';
-  h('div', 'ads-note', apanel).textContent = 'Посмотри короткий ролик — получи бонус. Досматривай до конца, иначе награда не придёт!';
+  el.adsNote = h('div', 'ads-note', apanel);
+  el.adsNote.textContent = 'Посмотри короткий ролик — получи бонус. Досматривай до конца, иначе награда не придёт!';
   el.btnAdX2 = h('button', 'reward-btn', apanel);
   el.btnAdBoost = h('button', 'reward-btn', apanel);
   el.btnCloseAds = h('button', 'big-btn', apanel); el.btnCloseAds.textContent = 'Закрыть';
@@ -583,8 +584,13 @@ function initAds() {
   s.async = true;
   s.onload = () => {
     try {
-      adsController = new window.AdvadsAdController({ blockId: ADS_BLOCK_ID });
-      console.log('[pizza-cat] AdsGram подключён, блок ' + ADS_BLOCK_ID);
+      // Правильный способ по документации AdsGram: window.Adsgram.init({ blockId })
+      if (window.Adsgram && typeof window.Adsgram.init === 'function') {
+        adsController = window.Adsgram.init({ blockId: ADS_BLOCK_ID });
+        console.log('[pizza-cat] AdsGram подключён, блок ' + ADS_BLOCK_ID);
+      } else {
+        console.warn('[pizza-cat] SDK загрузился, но Adsgram.init не найден');
+      }
     } catch (e) { console.warn('[pizza-cat] Ошибка создания рекламного контроллера:', e); }
   };
   s.onerror = () => console.warn('[pizza-cat] Не удалось загрузить AdsGram SDK');
@@ -592,7 +598,13 @@ function initAds() {
 }
 
 function watchAd(onReward) {
-  if (!adsReady()) { showBanner('📺 Реклама недоступна, попробуй позже'); return; }
+  if (!adsReady()) {
+    if (el.adsNote) el.adsNote.textContent = window.Adsgram
+      ? 'Реклама ещё загружается — подожди пару секунд и попробуй снова.'
+      : 'Реклама работает только внутри Telegram: открой игру по ссылке t.me/Savepizzabot/savepizza';
+    showBanner('📺 Реклама недоступна, попробуй позже');
+    return;
+  }
   const wasRunning = game.running;
   if (wasRunning) game.paused = true;
   adsController.show().then(() => {
@@ -600,12 +612,16 @@ function watchAd(onReward) {
     onReward();
   }).catch(err => {
     console.warn('[pizza-cat] Реклама не показана:', err);
+    if (el.adsNote) el.adsNote.textContent = 'Ролик не досмотрен — награды нет. Попробуй ещё раз!';
     if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
     showBanner('📺 Ролик не досмотрен — награды нет');
   });
 }
 
 function refreshAdsPanel() {
+  if (el.adsNote) el.adsNote.textContent = adsReady()
+    ? 'Посмотри короткий ролик — получи бонус. Досматривай до конца, иначе награда не придёт!'
+    : (window.Adsgram ? 'Реклама ещё загружается — подожди пару секунд и попробуй снова.' : 'Реклама работает только внутри Telegram: открой игру по ссылке t.me/Savepizzabot/savepizza');
   const boost = boostActive();
   const mins = Math.ceil((state.boostUntil - Date.now()) / 60000);
   el.btnAdX2.textContent = game.x2Next
