@@ -614,18 +614,14 @@ let adsController = null;
 let adsLoading = false;
 let adsLoadWaiters = [];
 
-let adsInitError = null;
-
 function tryInitController() {
   if (adsController) return true;
-  adsInitError = null;
   if (window.Adsgram && typeof window.Adsgram.init === 'function') {
     try {
       adsController = window.Adsgram.init({ blockId: ADS_BLOCK_ID, debug: ADS_DEBUG, debugBannerType: 'RewardedVideo' });
       console.log('[pizza-cat] AdsGram подключён, блок ' + ADS_BLOCK_ID + (ADS_DEBUG ? ' (тестовый режим)' : ''));
       return true;
     } catch (e) {
-      adsInitError = e; // запоминаем причину — покажем пользователю, а не только в консоль
       console.warn('[pizza-cat] Ошибка создания контроллера:', e);
     }
   }
@@ -649,7 +645,7 @@ function ensureAds() {
         adsLoadWaiters.forEach(w => w.resolve(adsController));
         resolve(adsController);
       } else {
-        const err = new Error('SDK загрузился, но не смог инициализироваться: ' + describeAdError(adsInitError));
+        const err = new Error('SDK загрузился, но не смог инициализироваться');
         adsLoadWaiters.forEach(w => w.reject(err));
         reject(err);
       }
@@ -690,38 +686,64 @@ function tellUser(msg) {
   try { alert(msg); } catch (e2) { console.warn('[pizza-cat] ' + msg); }
 }
 
-// Гарантия, что интерфейс не зависнет: если show() молчит дольше лимита — считаем это сбоем.
-function withTimeout(promise, ms) {
-  return Promise.race([
-    promise,
-    new Promise((resolve, reject) =>
-      setTimeout(() => reject(new Error('нет ответа за ' + Math.round(ms / 1000) + ' сек — вероятно, нет доступной рекламы')), ms))
-  ]);
-}
-
 function watchAd(onReward) {
   if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
   const wasRunning = game.running;
-  const finish = () => { if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); } };
-  const fail = (msg) => {
-    console.warn('[pizza-cat] ' + msg);
-    if (el.adsNote) el.adsNote.textContent = msg;
-    tellUser(msg);
-    adsController = null; // контроллер мог «застрять» — при следующем тапе создадим заново
-    finish();
-  };
   ensureAds().then(ctrl => {
     if (wasRunning) game.paused = true;
-    return withTimeout(ctrl.show(), 12000).then(() => {
-      finish();
+    // Таймаут охраняет только загрузку ролика. Как только SDK показал
+    // первый кадр (событие onStart) — ролик пошёл, таймаут снимаем:
+    // раньше он «стрелял» во время просмотра и обрывал показ.
+    let loadTimer = null;
+    let started = false;
+    let failed = false;
+    const onStart = () => {
+      started = true;
+      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+    };
+    const onErr = ev => console.warn('[pizza-cat] Ошибка показа рекламы:', ev);
+    const off = () => {
+      try { ctrl.removeEventListener('onStart', onStart); } catch (e) {}
+      try { ctrl.removeEventListener('onError', onErr); } catch (e) {}
+    };
+    try { ctrl.addEventListener('onStart', onStart); } catch (e) {}
+    try { ctrl.addEventListener('onError', onErr); } catch (e) {}
+    const unpause = () => {
+      if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
+    };
+    loadTimer = setTimeout(() => {
+      loadTimer = null;
+      if (started) return;
+      failed = true;
+      adsController = null; // контроллер завис — следующий тап начнёт с чистого
+      off();
+      const msg = 'Ролик не загрузился за 12 секунд — вероятно, у AdsGram сейчас нет доступной рекламы. Попробуй ещё раз через минуту.';
+      if (el.adsNote) el.adsNote.textContent = msg;
+      tellUser(msg);
+      unpause();
+    }, 12000);
+    return ctrl.show().then(() => {
+      off();
+      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+      if (failed) return; // таймаут уже сработал — награду не выдаём дважды
+      unpause();
       onReward();
     }).catch(err => {
+      off();
+      if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+      adsController = null; // сбрасываем контроллер, чтобы следующий показ был свежим
+      unpause();
+      console.warn('[pizza-cat] Реклама не показана:', err);
       const msg = 'Ролик не показался (' + describeAdError(err) + '). Рекламный сервер не отдал ролик — попробуй ещё раз через минуту.';
-      fail(msg);
+      if (el.adsNote) el.adsNote.textContent = msg;
+      tellUser(msg);
     });
   }).catch(err => {
+    console.warn('[pizza-cat] Реклама недоступна:', err);
     const msg = 'Реклама сейчас не отвечает (' + describeAdError(err) + '). Подожди пару секунд и попробуй снова.';
-    fail(msg);
+    if (el.adsNote) el.adsNote.textContent = msg;
+    tellUser(msg);
+    if (wasRunning) { game.paused = false; game.lastFrame = performance.now(); }
   });
 }
 
