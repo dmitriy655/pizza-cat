@@ -141,6 +141,7 @@ function loadState() {
     coins: coins,
     bestWave: Math.max(0, Math.floor(num(s.bestWave, 0))),
     boostUntil: num(s.boostUntil, 0),
+    hintShown: s.hintShown ? 1 : 0,
     stat: {
       upgradesBought: Math.max(0, Math.floor(num(st.upgradesBought, 0))),
       totalCoins: Math.max(0, Math.floor(num(st.totalCoins, 0))),
@@ -207,14 +208,27 @@ html,body{height:100%;font-family:"Segoe UI",Arial,sans-serif;user-select:none;-
 .hidden{display:none!important}
 .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:1}
 #screen-result{background:linear-gradient(160deg,#ffe9c9 0%,#ffd6a0 100%)}
-#screen-menu{background:#ffe9c9 url('menu-bg.jpg') center/cover no-repeat;justify-content:flex-end;padding-bottom:26px}
-.hint{color:#fff6e8;font-size:15px;margin-bottom:12px;line-height:1.45;max-width:320px;text-shadow:0 1px 3px rgba(61,36,16,.95),0 0 8px rgba(61,36,16,.55)}
-.stats{color:#5b3a1e;background:rgba(255,248,231,.88);border:1px solid rgba(151,94,41,.35);border-radius:999px;padding:4px 16px;font-size:14px;font-weight:bold;margin-bottom:14px;box-shadow:0 2px 8px rgba(61,36,16,.3)}
-.big-btn{background:#e8590c;color:#fff;border:none;border-radius:999px;font-size:21px;font-weight:bold;padding:13px 44px;cursor:pointer;box-shadow:0 4px 0 #b34509,0 8px 16px rgba(61,36,16,.35);transition:transform .05s}
-.big-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #b34509}
-.fast-btn{background:rgba(255,248,231,.92);color:#5b3a1e;box-shadow:0 3px 0 rgba(151,94,41,.5);margin-top:12px;font-size:16px;padding:10px 26px}
-.fast-btn:active{box-shadow:0 1px 0 rgba(151,94,41,.5);transform:translateY(2px)}
-.link-btn{background:none;border:none;color:rgba(255,246,232,.85);font-size:13px;margin-top:12px;cursor:pointer;text-decoration:underline;text-shadow:0 1px 3px rgba(61,36,16,.9)}
+body{background:#e8c9a0}
+h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
+#screen-menu{padding:0;justify-content:flex-end;overflow:hidden}
+.menu-col{position:relative;width:min(100vw,56.25vh);height:100%;background:#e8c9a0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;overflow:hidden}
+.menu-bg-art{position:absolute;inset:-2%;background-image:url('menu-bg.jpg');background-size:cover;background-position:center top;animation:menuBreath 8s ease-in-out infinite;will-change:transform;z-index:0}
+.menu-glow{position:absolute;left:0;right:0;bottom:0;height:46%;background:radial-gradient(ellipse at 50% 100%,rgba(255,170,60,.30),rgba(255,170,60,0) 68%);animation:fireFlicker 2.6s ease-in-out infinite;pointer-events:none;z-index:1}
+@keyframes menuBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.022)}}
+@keyframes fireFlicker{0%,100%{opacity:.55}18%{opacity:.9}36%{opacity:.62}54%{opacity:.97}72%{opacity:.66}}
+.menu-inner{position:relative;display:flex;flex-direction:column;align-items:center;width:100%;padding:0 20px 22px;z-index:2}
+.stats{background:rgba(255,243,224,.85);border:2px solid #5d2e0c;border-radius:999px;padding:4px 16px;color:#5b3a1e;font-weight:bold;margin-bottom:14px;font-size:15px}
+.big-btn{background:#c0392b;color:#fff3e0;border:3px solid #5d2e0c;border-radius:16px;font-size:22px;font-weight:bold;padding:13px 44px;cursor:pointer;box-shadow:0 4px 0 #8e3b1a;transition:transform .08s,box-shadow .08s,filter .15s}
+.big-btn:hover{filter:brightness(1.07);transform:translateY(-2px);box-shadow:0 6px 0 #8e3b1a}
+.big-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #8e3b1a}
+.big-btn.play{animation:playBreath 2s ease-in-out infinite}
+.big-btn.play:hover{animation-play-state:paused}
+.big-btn.play:active{animation:none}
+@keyframes playBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}
+.fast-btn{background:rgba(255,243,224,.85);color:#5b3a1e;border:2px solid #5d2e0c;border-radius:16px;box-shadow:0 3px 0 rgba(93,46,12,.45);margin-top:12px;font-size:17px;padding:10px 26px;transition:transform .08s,filter .15s}
+.fast-btn:hover{filter:brightness(1.05)}
+.fast-btn:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(93,46,12,.45)}
+.link-btn{background:none;border:none;color:#a06a3c;font-size:14px;margin-top:12px;cursor:pointer;text-decoration:underline;opacity:.8}
 .link-btn.danger{color:#c0392b}
 #screen-game{justify-content:flex-start;background:repeating-linear-gradient(90deg,#d9a05f 0,#d9a05f 98px,#d2964f 98px,#d2964f 100px)}
 #hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(255,255,255,.75);border-radius:0 0 14px 14px;font-weight:bold;color:#5b3a1e;z-index:5}
@@ -293,12 +307,15 @@ function h(tag, cls, parent) {
 function buildUI() {
   // ===== Меню =====
   const menu = h('div', 'screen', document.body); menu.id = 'screen-menu';
-  h('div', 'hint', menu).innerHTML = 'Тапай по коту — прогоняй и зарабатывай монеты! 🐾';
-  el.menuStats = h('div', 'stats', menu);
-  el.btnPlay = h('button', 'big-btn', menu); el.btnPlay.textContent = 'Играть';
-  el.btnFastMenu = h('button', 'big-btn fast-btn hidden', menu);
-  el.btnCodex = h('button', 'big-btn fast-btn', menu); el.btnCodex.textContent = '🏆 Мяудали';
-  el.btnReset = h('button', 'link-btn danger', menu); el.btnReset.textContent = 'Сбросить прогресс';
+  const col = h('div', 'menu-col', menu);
+  h('div', 'menu-bg-art', col);
+  h('div', 'menu-glow', col);
+  const menuInner = h('div', 'menu-inner', col);
+  el.menuStats = h('div', 'stats', menuInner);
+  el.btnPlay = h('button', 'big-btn play', menuInner); el.btnPlay.textContent = 'Играть';
+  el.btnFastMenu = h('button', 'big-btn fast-btn hidden', menuInner);
+  el.btnCodex = h('button', 'big-btn fast-btn', menuInner); el.btnCodex.textContent = '🏆 Мяудали';
+  el.btnReset = h('button', 'link-btn danger', menuInner); el.btnReset.textContent = 'Сбросить прогресс';
 
   // ===== Игра =====
   const gs = h('div', 'screen hidden', document.body); gs.id = 'screen-game';
@@ -563,6 +580,10 @@ function startRun(startWave) {
   game.x2Next = false;
   game.lastFrame = performance.now();
   showScreen('game');
+  if (!state.hintShown) {
+    state.hintShown = 1; saveState();
+    setTimeout(function () { showBanner('Кот лезет к пицце! Тапай по нему, чтобы прогнать и заработать монеты 🐾'); }, 350);
+  }
   spawnCat();
   if (game.wave > 1 && game.wave % CONFIG.bossEvery !== 0) showBanner('💨 Быстрый старт: волна ' + game.wave);
 }
