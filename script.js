@@ -625,8 +625,8 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes coinSway{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg)}}
 
 /* ===== Игровое поле: фон-площадка, спрайты, реплики, звук ===== */
-#field{background-color:#100d17;background-image:url('bg-tall.jpg');background-position:center top;background-size:auto 122%;background-repeat:no-repeat}
-@media (orientation:landscape){#field{background-image:url('bg-wide.jpg');background-size:auto 112%}}
+#field{background-color:#100d17;background-image:url('bg-tall.jpg');background-position:center top;background-size:auto 119%;background-repeat:no-repeat}
+@media (orientation:landscape){#field{background-image:url('bg-wide.jpg');background-size:auto 117%}}
 #hud{background:rgba(30,18,10,.92);border-bottom:2px solid #e8a13c;box-shadow:0 2px 8px rgba(0,0,0,.45);color:#ffe9c9;padding-top:calc(8px + env(safe-area-inset-top))}
 #hud .chip{background:rgba(255,211,59,.2);border:1px solid rgba(255,211,59,.55);color:#ffd43b}
 #pizza{width:118px;font-size:0}
