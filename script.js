@@ -305,7 +305,7 @@ const SPRITE_FILES = {
   walk2: ['cat-walk-2.png', 'cat-walk-2.jpg'],
   boss: ['cat-boss.png', 'cat-boss.jpg'],
   ninja: ['cat-ninja.png'],
-  pizza: ['pizza.png', 'pizza.jpg'],
+  pizza: ['pizza-sprite.png', 'pizza.png', 'pizza.jpg'],
 };
 const SPRITES = {};
 function tryFiles(list, i, key, cb) {
@@ -546,11 +546,11 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .fast-btn:active{box-shadow:0 1px 0 #c07f00}
 .link-btn{background:none;border:none;color:#a06a3c;font-size:15px;margin-top:14px;cursor:pointer;text-decoration:underline}
 .link-btn.danger{color:#c0392b}
-#screen-game{justify-content:flex-start;background:repeating-linear-gradient(90deg,#d9a05f 0,#d9a05f 98px,#d2964f 98px,#d2964f 100px)}
+#screen-game{justify-content:flex-start;padding:0;background:#100d17}
 #hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(255,255,255,.75);border-radius:0 0 14px 14px;font-weight:bold;color:#5b3a1e;z-index:5}
 .hud-left,.hud-right{display:flex;gap:10px;align-items:center}
 .chip{background:#fff3bf;border-radius:10px;padding:2px 8px;font-size:13px}
-#shop-btn,#ad-btn,#pause-btn{background:#fff;border:1px solid #d9a05f;border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px}
+#shop-btn,#ad-btn,#pause-btn{background:rgba(255,233,201,.12);border:1px solid rgba(255,169,60,.7);border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px;color:#ffe9c9}
 #field{position:relative;width:100%;flex:1;overflow:hidden}
 #pizza{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);font-size:84px;z-index:2;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
 #pizza.shake{animation:shake .3s}
@@ -625,9 +625,10 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes coinSway{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg)}}
 
 /* ===== Игровое поле: фон-площадка, спрайты, реплики, звук ===== */
-#field{background-color:#100d17;background-image:url('game-bg.jpg?v=2'),linear-gradient(rgba(10,8,18,.45),rgba(10,8,18,.45)),url('game-bg.jpg?v=2');background-position:center,center,center;background-size:auto 100%,100% 100%,cover;background-repeat:no-repeat}
-#hud{background:rgba(255,243,224,.94);border-bottom:3px solid #5d2e0c;box-shadow:0 2px 0 rgba(93,46,12,.25)}
-#hud .chip{background:rgba(255,211,59,.85);border:1.5px solid #5d2e0c}
+#field{background-color:#100d17;background-image:url('bg-tall.jpg');background-position:center top;background-size:auto 122%;background-repeat:no-repeat}
+@media (orientation:landscape){#field{background-image:url('bg-wide.jpg');background-size:auto 112%}}
+#hud{background:rgba(30,18,10,.92);border-bottom:2px solid #e8a13c;box-shadow:0 2px 8px rgba(0,0,0,.45);color:#ffe9c9;padding-top:calc(8px + env(safe-area-inset-top))}
+#hud .chip{background:rgba(255,211,59,.2);border:1px solid rgba(255,211,59,.55);color:#ffd43b}
 #pizza{width:118px;font-size:0}
 #pizza img{width:100%;display:block}
 .cat-unit{font-size:0}
