@@ -5,11 +5,13 @@
 // ---------- Баланс ----------
 const CONFIG = {
   baseHP: 6, baseWalkTime: 6, minWalkTime: 2.5,
-  hpGrowth: 1.15, speedGrowth: 0.97, knockback: 0.05, knockCooldown: 0.15,
+  hpGrowth: 1.13, speedGrowth: 0.97, knockback: 0.05, knockCooldown: 0.15,
   rewardBase: 10, rewardPerWave: 5,
   maxSlices: 8, regenWaves: 3, critMult: 2,
   ninjaFromWave: 5, ninjaChance: 0.3,
   bossEvery: 10,
+  goldMin: 180, goldMax: 300, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 3–5 мин, пробегает 8 с, награда ×3
+  offlineCap: 7200, // оффлайн-доход мыши копится максимум 2 часа
 };
 
 // ---------- Реклама (AdsGram) ----------
@@ -28,8 +30,8 @@ const CAT_TYPES = {
 
 const UPGRADES = {
   tap: {
-    name: '👊 Пушистобой', baseCost: 25, mult: 1.35, max: 99,
-    effect: lvl => 'База урона тапа: ' + (1 + lvl) + ' → ' + (2 + lvl) + '. Валерьянка умножает итог.'
+    name: '👊 Пушистобой', baseCost: 25, mult: 1.35, max: Infinity,
+    effect: lvl => 'Урон тапа: ' + tapBase(lvl) + ' → ' + tapBase(lvl + 1) + '. Валерьянка умножает итог.'
   },
   valerian: {
     name: '🌿 Валерьянка', baseCost: 500, mult: 1.8, max: 4,
@@ -63,9 +65,21 @@ const UPGRADES = {
       ? 'Не куплен. После покупки: приносит 1 💰 в секунду, пока идёт бой.'
       : 'Приносит ' + lvl + ' → ' + (lvl + 1) + ' 💰 в секунду, пока идёт бой'
   },
+  meow: {
+    name: '🐾 Мяу-зов', baseCost: 3500, prices: [3500, 12000], max: 2,
+    effect: lvl => lvl === 0
+      ? 'Не куплен. После покупки: на поле выходят сразу ДВОЕ котов! Награда за каждого дополнительного — 75%.'
+      : lvl === 1
+        ? 'Пара на поле! Следующий уровень: на волне сразу ТРОЕ котов (босс придёт с эскортом).'
+        : 'Тройка на поле! Босс идёт с эскортом из двух котов. Максимум мохнатых хлопот.'
+  },
 };
 
-function costOf(u, lvl) { return Math.round(u.baseCost * Math.pow(u.mult, lvl)); }
+function tapBase(lvl) { return Math.round((1 + lvl) * Math.pow(1.06, lvl) * 10) / 10; }
+function costOf(u, lvl) {
+  if (u.prices) return u.prices[Math.min(lvl, u.prices.length - 1)];
+  return Math.round(u.baseCost * Math.pow(u.mult, lvl));
+}
 
 // ---------- Достижения (Мяудали) ----------
 // Чистые условия: только читают прогресс и сравнивают с целью.
@@ -84,7 +98,7 @@ const ACHIEVEMENTS = [
   { id: 'upg10',   icon: '🔧', name: 'Мастер апгрейдов',    desc: 'Купить 10 уровней улучшений',      check: () => state.stat.upgradesBought >= 10 },
   { id: 'critmax', icon: '✨', name: 'Тапок века',          desc: 'Прокачать Тапок правосудия до максимума (8 ур.)', check: () => state.upgrades.crit >= 8 },
   { id: 'coins1k', icon: '💰', name: 'Жирный кошелёк',      desc: 'Заработать 1000 монет за всё время', check: () => state.stat.totalCoins >= 1000 },
-  { id: 'revive1', icon: '💫', name: 'Девятая жизнь',       desc: 'Воспользоваться второй жизнью',    check: () => state.stat.revives >= 1 },
+  { id: 'revive1', icon: '💫', name: 'Девятая жизнь',       desc: 'Воспользоваться Восьмой жизнью',    check: () => state.stat.revives >= 1 },
   { id: 'x2five',  icon: '📺', name: 'Двойная порция',      desc: 'Активировать ×2 за волну 5 раз',   check: () => state.stat.x2 >= 5 },
   { id: 'val1',    icon: '🌿', name: 'Первая доза',         desc: 'Купить Валерьянку',                check: () => state.upgrades.valerian >= 1 },
   { id: 'valmax',  icon: '🌿', name: 'Передоз',             desc: 'Валерьянка на максимум (4 ур.)',   check: () => state.upgrades.valerian >= 4 },
@@ -142,6 +156,7 @@ function loadState() {
   const coins = Math.max(0, Math.floor(num(s.coins, 0)));
   const out = {
     coins: coins,
+    lastSeen: num(s.lastSeen, 0),
     tutorial: s.tutorial ? 1 : 0,
     sound: num(s.sound, 1),
     bestWave: Math.max(0, Math.floor(num(s.bestWave, 0))),
@@ -160,6 +175,7 @@ function loadState() {
       valerian: Math.min(4, Math.max(0, Math.floor(num(up.valerian, 0)))),
       catagon: Math.min(3, Math.max(0, Math.floor(num(up.catagon, 0)))),
       salmon: Math.min(3, Math.max(0, Math.floor(num(up.salmon, 0)))),
+      meow: Math.min(2, Math.max(0, Math.floor(num(up.meow, 0)))),
     },
     codex: codex,
   };
@@ -167,7 +183,12 @@ function loadState() {
   if (out.stat.totalCoins < out.coins) out.stat.totalCoins = out.coins;
   return out;
 }
-function saveState() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {} }
+function saveState() {
+  try {
+    state.lastSeen = Date.now();
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  } catch (e) {}
+}
 
 // Все выдачи монет — только через addCoins, чтобы счётчик «заработано за всё время» не разъезжался.
 function addCoins(n) {
@@ -175,10 +196,30 @@ function addCoins(n) {
   state.stat.totalCoins += n;
 }
 
+// ---------- Оффлайн-доход мыши-бухгалтера ----------
+// Пока приложение закрыто, мышь копит монеты по боевой ставке, но не дольше offlineCap (2 часа).
+// Рекламный буст ×2 на оффлайн НЕ действует — только живая бухгалтерия.
+let pendingOffline = 0;
+function offlineIncome() {
+  if (state.upgrades.vacuum <= 0 || !state.lastSeen) return 0;
+  const sec = Math.min(CONFIG.offlineCap, Math.max(0, (Date.now() - state.lastSeen) / 1000));
+  return Math.floor(state.upgrades.vacuum * sec);
+}
+function showOffline(amount) {
+  if (!el.offlineOverlay || amount < 1) return;
+  const mins = Math.max(1, Math.round(amount / state.upgrades.vacuum / 60));
+  el.offlineText.textContent = 'Пока тебя не было (' + mins + ' мин), мышь-бухгалтер накопила ' + amount + ' 💰';
+  el.btnOfflineTake.textContent = 'Забрать ' + amount + ' 💰';
+  el.btnOfflineX3.textContent = '📺 Забрать ×3 (' + (amount * 3) + ' 💰)';
+  el.offlineOverlay.classList.remove('hidden');
+}
+function hideOffline() { if (el.offlineOverlay) el.offlineOverlay.classList.add('hidden'); }
+
 let state = loadState();
 
 // ---------- Производные показатели ----------
-const tapDamage  = () => (1 + state.upgrades.tap) * (1 + 0.15 * state.upgrades.valerian);
+const tapDamage  = () => tapBase(state.upgrades.tap) * (1 + 0.15 * state.upgrades.valerian);
+const knockNow   = () => CONFIG.knockback * Math.pow(0.97, game.wave);
 const catagonInterval = () => state.upgrades.catagon ? 2 / Math.pow(2, state.upgrades.catagon) : 0;
 const salmonMult = () => 1 + 0.1 * state.upgrades.salmon;
 const critChance = () => Math.min(0.42, 0.1 + 0.04 * state.upgrades.crit);
@@ -190,11 +231,15 @@ const fastStartAvailable = () => state.bestWave >= 10;
 // ---------- Состояние игры ----------
 const game = {
   running: false, paused: false, catState: 'idle',
-  catHP: 0, catMaxHP: 1, walkTime: CONFIG.baseWalkTime,
-  progress: 0, retreatTimer: 0, respawnTimer: 0, lastFrame: 0,
-  wave: 1, slices: CONFIG.maxSlices, coinFrac: 0, spawn: SPAWNS[0],
-  catType: 'normal', hitCount: 0, lastKnock: 0, catagonTimer: 0,
+  cats: [],             // пакет котов на поле: 1–3 штуки (Мяу-зов)
+  walkTime: CONFIG.baseWalkTime,
+  retreatTimer: 0, respawnTimer: 0, lastFrame: 0,
+  wave: 1, slices: CONFIG.maxSlices, coinFrac: 0,
+  catType: 'normal',    // основной кот пакета
+  lastKnock: 0, catagonTimer: 0,
   x2Next: false,   // награда за рекламу: следующая волна даст двойные монеты
+  reviveUsed: false,   // «Восьмая жизнь»: одно возрождение за забег
+  goldTimer: 0, goldEl: null, goldT: 0, goldX: 0, goldY: 0, goldDir: 1, goldReward: 0,
 };
 
 // ---------- Предупреждения (без спама) ----------
@@ -435,11 +480,13 @@ const CAT_PHRASES = [
 ];
 const HIT_PHRASES = ['Ай!', 'Эй!', 'Мур-р!', 'Опять?!', 'Ай, шершавый тапок!'];
 const MISS_PHRASES = ['Промазал, кожаный!', 'Ха! Мимо!', 'Не в этот раз!'];
-function showSpeech(text, dur) {
+function showSpeech(text, dur, catEl) {
   if (!el.speech) return;
+  const c = catEl || (firstAlive() ? firstAlive().el : null);
+  if (!c) return;
   el.speech.textContent = text;
-  el.speech.style.left = el.cat.style.left;
-  el.speech.style.top = 'calc(' + (el.cat.style.top || '50%') + ' - 46px)';
+  el.speech.style.left = c.style.left;
+  el.speech.style.top = 'calc(' + (c.style.top || '50%') + ' - 46px)';
   el.speech.classList.remove('hidden');
   requestAnimationFrame(() => el.speech.classList.add('show'));
   clearTimeout(el.speech._t);
@@ -461,14 +508,17 @@ const BOSS_TALK = [
 ];
 function showRandomPhrase() {
   if (game.catState !== 'walking') return;
-  if (game.catType === 'boss') {
+  const alive = aliveCats();
+  if (!alive.length) return;
+  const talker = alive[Math.floor(Math.random() * alive.length)];
+  if (talker.type === 'boss' || game.catType === 'boss') {
     const idx = Math.floor(Math.random() * BOSS_TALK.length);
     const text = BOSS_TALK[idx];
     if (!BOSS_VOICE.say('p' + (idx + 1), text)) return;
-    showSpeech(text, 2600);
+    showSpeech(text, 2600, talker.el);
     return;
   }
-  showSpeech(CAT_PHRASES[Math.floor(Math.random() * CAT_PHRASES.length)], 2600);
+  showSpeech(CAT_PHRASES[Math.floor(Math.random() * CAT_PHRASES.length)], 2600, talker.el);
 }
 
 // ---------- Кнопка звука ----------
@@ -505,15 +555,16 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #pizza{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);font-size:84px;z-index:2;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
 #pizza.shake{animation:shake .3s}
 @keyframes shake{0%,100%{transform:translateX(-50%)}25%{transform:translateX(-55%) rotate(-6deg)}75%{transform:translateX(-45%) rotate(6deg)}}
-#cat{position:absolute;font-size:56px;line-height:1;cursor:pointer;z-index:4;filter:drop-shadow(0 4px 4px rgba(0,0,0,.3));transition:opacity .4s,filter .1s;text-align:center;touch-action:none}
-#cat.hit{filter:drop-shadow(0 0 12px #ff5722) brightness(1.4)}
-#cat.dodge{animation:dodgeJump .3s}
+.cat-unit{position:absolute;font-size:56px;line-height:1;cursor:pointer;z-index:4;filter:drop-shadow(0 4px 4px rgba(0,0,0,.3));transition:opacity .4s,filter .1s;text-align:center;touch-action:none}
+.cat-unit::before{content:'';position:absolute;inset:-12px;}
+.cat-unit.hit{filter:drop-shadow(0 0 12px #ff5722) brightness(1.4)}
+.cat-unit.dodge{animation:dodgeJump .3s}
 @keyframes dodgeJump{0%,100%{margin-left:0}40%{margin-left:-28px}}
 .cat-face{display:inline-block}
-#hp-bar{width:60px;height:8px;background:rgba(0,0,0,.35);border-radius:4px;margin:2px auto 0;overflow:hidden}
-#hp-fill{height:100%;width:100%;background:#51cf66;border-radius:4px;transition:width .15s,background .3s}
-#hp-fill.warn{background:#ffd43b}
-#hp-fill.crit{background:#ff6b6b}
+.hp-bar{width:60px;height:8px;background:rgba(0,0,0,.35);border-radius:4px;margin:2px auto 0;overflow:hidden}
+.hp-fill{height:100%;width:100%;background:#51cf66;border-radius:4px;transition:width .15s,background .3s}
+.hp-fill.warn{background:#ffd43b}
+.hp-fill.crit{background:#ff6b6b}
 #banner{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);background:rgba(43,26,8,.85);color:#ffd43b;font-size:20px;font-weight:bold;padding:14px 26px;border-radius:12px;z-index:10;white-space:normal;max-width:86%;line-height:1.35;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}
 #banner.show{opacity:1}
 .float-dmg{position:absolute;z-index:9;font-size:20px;font-weight:bold;color:#fff;text-shadow:0 0 3px #3d2410,0 1px 2px #3d2410,0 -1px 2px #3d2410,1px 0 2px #3d2410,-1px 0 2px #3d2410;pointer-events:none;animation:floatUp .8s ease-out forwards}
@@ -521,7 +572,8 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .float-dmg.miss{font-size:18px;color:#dbe4ff;text-shadow:0 1px 2px #22335d}
 @keyframes floatUp{from{transform:translate(-50%,0);opacity:1}to{transform:translate(-50%,-60px);opacity:0}}
 @keyframes critPop{0%{transform:translate(-50%,0) scale(1.5);opacity:1}30%{transform:translate(-50%,-10px) scale(1.2)}100%{transform:translate(-50%,-70px) scale(1);opacity:0}}
-#shop-overlay,#codex-overlay,#ads-overlay,#pause-overlay{position:fixed;inset:0;background:rgba(43,26,8,.72);display:flex;align-items:center;justify-content:center;z-index:20}
+#shop-overlay,#codex-overlay,#ads-overlay,#pause-overlay,#offline-overlay,#gold-overlay{position:fixed;inset:0;background:rgba(43,26,8,.72);display:flex;align-items:center;justify-content:center;z-index:20}
+#gold-pizza{position:absolute;z-index:6;font-size:44px;cursor:pointer;filter:drop-shadow(0 0 8px #ffd54f) drop-shadow(0 0 20px rgba(255,193,7,.8));}
 #shop-panel,#ads-panel,#pause-panel{background:#fff3e0;border:3px solid #5d2e0c;border-radius:18px;padding:22px;max-width:420px;width:92%;max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.45);text-align:center}
 #pause-panel{max-width:320px;width:80%}
 #shop-panel h2{display:inline-block;background:linear-gradient(180deg,#8a5a2e,#6b3f1a);color:#ffe9c9;font-size:20px;padding:6px 24px;border-radius:12px;border:2px solid #5d2e0c;box-shadow:0 3px 0 #3d2410;margin-bottom:10px}
@@ -578,8 +630,8 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #hud .chip{background:rgba(255,211,59,.85);border:1.5px solid #5d2e0c}
 #pizza{width:118px;font-size:0}
 #pizza img{width:100%;display:block}
-#cat{font-size:0}
-#cat img{width:100%;display:block;pointer-events:none}
+.cat-unit{font-size:0}
+.cat-unit img{width:100%;display:block;pointer-events:none}
 .cat-speech{position:absolute;z-index:6;transform:translate(-50%,-100%);background:rgba(255,243,224,.96);border:2px solid #5d2e0c;border-radius:12px;padding:5px 10px;font-size:13px;font-weight:bold;color:#5d2e0c;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;box-shadow:0 2px 0 rgba(93,46,12,.3)}
 .cat-speech.show{opacity:1}
 .sound-btn{font-size:14px;padding:8px 20px}
@@ -592,9 +644,9 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes crumbFly{from{transform:translate(-50%,-50%);opacity:1}to{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy)));opacity:0}}
 #field.bite-shake{animation:fieldShake .35s}
 @keyframes fieldShake{0%,100%{transform:translate(0,0)}20%{transform:translate(-6px,2px)}40%{transform:translate(5px,-3px)}60%{transform:translate(-4px,1px)}80%{transform:translate(3px,2px)}}
-#cat.spawn-pop{animation:bossPop .55s cubic-bezier(.34,1.56,.64,1)}
+.cat-unit.spawn-pop{animation:bossPop .55s cubic-bezier(.34,1.56,.64,1)}
 @keyframes bossPop{0%{transform:scale(.25)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
-#cat.spawn-pop.mini{animation-name:miniPop}
+.cat-unit.spawn-pop.mini{animation-name:miniPop}
 @keyframes miniPop{0%{transform:scale(.6)}60%{transform:scale(1.07)}100%{transform:scale(1)}}
 
 /* Уплотнение статусной строки */
@@ -656,11 +708,7 @@ function buildUI() {
   el.pizza = h('div', null, field); el.pizza.id = 'pizza';
   el.pizzaEmoji = h('span', null, el.pizza); el.pizzaEmoji.textContent = '🍕';
   el.pizzaImg = h('img', null, el.pizza); el.pizzaImg.alt = 'Пицца'; el.pizzaImg.classList.add('hidden');
-  el.cat = h('div', null, field); el.cat.id = 'cat';
-  el.catImg = h('img', 'cat-face', el.cat); el.catImg.alt = 'Кот'; el.catImg.classList.add('hidden');
-  el.catEmoji = h('span', 'cat-face', el.cat); el.catEmoji.textContent = '🐱';
-  el.hpBar = h('div', null, el.cat); el.hpBar.id = 'hp-bar';
-  el.hpFill = h('div', null, el.hpBar); el.hpFill.id = 'hp-fill';
+  // Коты создаются динамически на каждой волне: их 1–3 (Мяу-зов)
   el.speech = h('div', 'cat-speech hidden', field);
   el.banner = h('div', 'hidden', field); el.banner.id = 'banner';
   loadSprites(applySprites);
@@ -680,7 +728,7 @@ function buildUI() {
   el.btnRetry = h('button', 'big-btn', rs); el.btnRetry.textContent = 'Ещё раз';
   el.btnRevive = h('button', 'big-btn', rs); el.btnRevive.id = 'btn-revive';
   el.btnRevive.classList.add('hidden');
-  el.btnRevive.textContent = '❤️ Вторая жизнь (📺 +3 пиццы)';
+  el.btnRevive.textContent = '❤️ Восьмая жизнь: 📺 старт с волны…';
   el.btnFastResult = h('button', 'big-btn fast-btn hidden', rs);
   el.btnMenu = h('button', 'link-btn', rs); el.btnMenu.textContent = 'В меню';
 
@@ -710,6 +758,22 @@ function buildUI() {
   el.btnAdX2 = h('button', 'reward-btn', apanel);
   el.btnAdBoost = h('button', 'reward-btn', apanel);
   el.btnCloseAds = h('button', 'big-btn', apanel); el.btnCloseAds.textContent = 'Закрыть';
+
+  // ===== Оффлайн-доход (мышь спала) =====
+  const oov = h('div', 'hidden', document.body); oov.id = 'offline-overlay'; el.offlineOverlay = oov;
+  const opanel = h('div', null, oov); opanel.id = 'ads-panel';
+  h('h2', null, opanel).textContent = '🌀 Мышь-бухгалтер уснула';
+  el.offlineText = h('div', 'ads-note', opanel);
+  el.btnOfflineTake = h('button', 'big-btn', opanel);
+  el.btnOfflineX3 = h('button', 'reward-btn', opanel);
+
+  // ===== Золотая пицца =====
+  const gov = h('div', 'hidden', document.body); gov.id = 'gold-overlay'; el.goldOverlay = gov;
+  const gpanel = h('div', null, gov); gpanel.id = 'ads-panel';
+  h('h2', null, gpanel).textContent = '🍕 Золотая пицца!';
+  el.goldText = h('div', 'ads-note', gpanel);
+  el.btnGoldTake = h('button', 'big-btn', gpanel);
+  el.btnGoldX2 = h('button', 'reward-btn', gpanel);
 }
 
 function showScreen(name) {
@@ -729,9 +793,6 @@ function updateUI() {
   el.slices.innerHTML = game.slices > 0 ? mini + ' ×' + Math.max(0, game.slices) : '—';
   el.income.classList.toggle('hidden', incomeRate() <= 0);
   el.income.textContent = (boostActive() ? '⚡×2 🌀 +' : '🌀 +') + incomeRate() + '/сек';
-  const pct = Math.max(0, (game.catHP / game.catMaxHP) * 100);
-  el.hpFill.style.width = pct + '%';
-  el.hpFill.className = pct > 50 ? '' : (pct > 20 ? 'warn' : 'crit');
 }
 
 function updateMenuButtons() {
@@ -744,16 +805,17 @@ function updateMenuButtons() {
 }
 
 // ---------- Кот: не даём уехать за край экрана ----------
-function placeCat() {
-  const s = game.spawn || SPAWNS[0];
-  let x = s.x + (PIZZA.x - s.x) * game.progress;
-  const y = s.y + (PIZZA.y - s.y) * game.progress;
-  const sizePx = parseFloat(el.cat.style.fontSize) || 56;
+function placeCat(c) {
+  if (!c || !c.el) return;
+  const s = c.spawnPoint || SPAWNS[0];
+  let x = s.x + (PIZZA.x - s.x) * c.progress;
+  const y = s.y + (PIZZA.y - s.y) * c.progress;
+  const sizePx = parseFloat(c.el.style.fontSize) || c.size || 56;
   const fieldW = el.field.clientWidth || 360;
   const halfPct = Math.min(12, (sizePx * 0.5 / fieldW) * 100);
   x = Math.min(100 - halfPct, Math.max(halfPct, x));
-  el.cat.style.left = x + '%';
-  el.cat.style.top = y + '%';
+  c.el.style.left = x + '%';
+  c.el.style.top = y + '%';
 }
 
 function pickCatType() {
@@ -762,63 +824,126 @@ function pickCatType() {
   return 'normal';
 }
 
-function spawnCat() {
-  const w = game.wave - 1;
-  const t = pickCatType();
-  const def = CAT_TYPES[t];
-  game.catType = t;
-  game.catMaxHP = Math.max(1, Math.round(CONFIG.baseHP * Math.pow(CONFIG.hpGrowth, w) * def.hp));
-  game.catHP = game.catMaxHP;
-  game.walkTime = Math.max(CONFIG.minWalkTime, CONFIG.baseWalkTime * Math.pow(CONFIG.speedGrowth, w)) * def.speed;
-  game.progress = 0;
-  game.catState = 'walking';
-  game.hitCount = 0;
-  game.catagonTimer = catagonInterval();
-  game.spawn = SPAWNS[Math.floor(Math.random() * SPAWNS.length)];
-  const flip = game.spawn.x > 50 ? 'scaleX(-1)' : '';
-  const spKey = t === 'boss' ? 'boss' : (t === 'ninja' ? 'ninja' : 'walk1');
+function packSize() {
+  return 1 + state.upgrades.meow; // 1, 2 или 3
+}
+
+function buildCatEl() {
+  const box = h('div', 'cat-unit', el.field);
+  const img = h('img', 'cat-face', box); img.alt = 'Кот'; img.classList.add('hidden');
+  const emoji = h('span', 'cat-face', box); emoji.textContent = '🐱';
+  const hpBar = h('div', 'hp-bar', box);
+  const hpFill = h('div', 'hp-fill', hpBar);
+  return { el: box, img: img, emoji: emoji, hpFill: hpFill };
+}
+
+function makeCat(type, def, w, rewardMult, spawnPoint) {
+  const c = buildCatEl();
+  c.type = type;
+  c.rewardMult = rewardMult;
+  c.size = def.size;
+  c.maxHP = Math.max(1, Math.round(CONFIG.baseHP * Math.pow(CONFIG.hpGrowth, w) * def.hp));
+  c.hp = c.maxHP;
+  c.walkTime = Math.max(CONFIG.minWalkTime, CONFIG.baseWalkTime * Math.pow(CONFIG.speedGrowth, w)) * def.speed;
+  c.progress = 0;
+  c.spawnPoint = spawnPoint;
+  c.hitCount = 0;
+  c.dyingT = 0;
+  const flip = spawnPoint.x > 50 ? 'scaleX(-1)' : '';
+  const spKey = type === 'boss' ? 'boss' : (type === 'ninja' ? 'ninja' : 'walk1');
   if (SPRITES[spKey]) {
-    el.catImg.src = SPRITES[spKey];
-    el.catImg.classList.remove('hidden');
-    el.catEmoji.classList.add('hidden');
-    el.cat.style.width = def.size + 'px';
-    game.spriteMode = t === 'normal';
+    c.img.src = SPRITES[spKey];
+    c.img.classList.remove('hidden');
+    c.emoji.classList.add('hidden');
+    c.el.style.width = def.size + 'px';
+    c.spriteMode = type === 'normal';
   } else {
-    el.catEmoji.textContent = def.emoji;
-    el.catImg.classList.add('hidden');
-    el.catEmoji.classList.remove('hidden');
-    el.cat.style.width = '';
-    el.cat.style.fontSize = def.size + 'px';
-    game.spriteMode = false;
+    c.emoji.textContent = def.emoji;
+    c.img.classList.add('hidden');
+    c.emoji.classList.remove('hidden');
+    c.el.style.width = '';
+    c.el.style.fontSize = def.size + 'px';
+    c.spriteMode = false;
   }
-  el.catImg.style.transform = flip;
-  el.catEmoji.style.transform = flip;
-  el.cat.style.opacity = '1';
-  el.cat.classList.remove('spawn-pop', 'mini');
-  void el.cat.offsetWidth;
-  el.cat.classList.add('spawn-pop');
-  if (t !== 'boss') el.cat.classList.add('mini');
+  c.img.style.transform = flip;
+  c.emoji.style.transform = flip;
+  c.el.style.opacity = '1';
+  c.el.classList.remove('spawn-pop', 'mini');
+  void c.el.offsetWidth;
+  c.el.classList.add('spawn-pop');
+  if (type !== 'boss') c.el.classList.add('mini');
+  bind(c.el, 'pointerdown', function (e) { onTap(c, e); });
+  updateCatHP(c);
+  return c;
+}
+
+function pickEscortType() {
+  if (game.wave >= CONFIG.ninjaFromWave && Math.random() < CONFIG.ninjaChance) return 'ninja';
+  return 'normal';
+}
+
+function clearPack() {
+  for (const c of game.cats) { try { c.el.remove(); } catch (e) {} }
+  game.cats = [];
+}
+
+function spawnPack() {
+  const w = game.wave - 1;
+  clearPack();
+  const n = packSize();
+  const primary = pickCatType();
+  game.catType = primary;
+  const types = [primary];
+  for (let i = 1; i < n; i++) types.push(primary === 'boss' ? 'normal' : pickEscortType());
+  const pool = SPAWNS.slice();
+  const points = [];
+  for (let i = 0; i < types.length; i++) points.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  for (let i = 0; i < types.length; i++) {
+    game.cats.push(makeCat(types[i], CAT_TYPES[types[i]], w, i === 0 ? 1 : 0.75, points[i]));
+  }
+  game.catState = 'walking';
+  game.catagonTimer = catagonInterval();
   hideSpeech();
-  if (t === 'boss') { showBanner('Босс идёт! 🐯'); SFX.boss(); MEOW.play('boss'); BOSS_VOICE.say('p1', 'Кожаный, отдай пиццу!', true); game.speechT = 4.5 + Math.random() * 2; } else if (t === 'normal' && Math.random() < 0.6) { MEOW.play('soft'); }
+  if (primary === 'boss') {
+    showBanner('Босс идёт! 🐯' + (n > 1 ? ' И с ним охрана!' : ''));
+    SFX.boss(); MEOW.play('boss');
+    BOSS_VOICE.say('p1', 'Кожаный, отдай пиццу!', true);
+    game.speechT = 4.5 + Math.random() * 2;
+  } else if (primary === 'normal' && Math.random() < 0.6) {
+    MEOW.play('soft');
+  }
   updateUI();
 }
 
+function updateCatHP(c) {
+  if (!c || !c.hpFill) return;
+  const pct = Math.max(0, (c.hp / c.maxHP) * 100);
+  c.hpFill.style.width = pct + '%';
+  c.hpFill.className = 'hp-fill' + (pct > 50 ? '' : (pct > 20 ? ' warn' : ' crit'));
+}
+function aliveCats() {
+  const arr = [];
+  for (const c of game.cats) if (c.hp > 0) arr.push(c);
+  return arr;
+}
+function firstAlive() { return aliveCats()[0] || null; }
+
 // ---------- Цифры урона ----------
-function spawnFloat(text, cls) {
+function spawnFloat(text, cls, catEl) {
   const s = h('span', 'float-dmg' + (cls ? ' ' + cls : ''), el.field);
   s.textContent = text;
-  s.style.left = el.cat.style.left;
-  s.style.top = el.cat.style.top;
+  s.style.left = catEl ? catEl.style.left : '50%';
+  s.style.top = catEl ? catEl.style.top : '60%';
   setTimeout(() => s.remove(), 1000);
 }
 
 // ---------- Крошки ----------
-function spawnCrumbs(n, x, y) {
+function spawnCrumbs(n, x, y, catEl) {
   const count = n || 6;
   for (let i = 0; i < count; i++) {
     const c = h('span', 'crumb c' + (1 + (i % 3)), el.field);
-    c.style.left = x || el.cat.style.left;
-    c.style.top = y || el.cat.style.top;
+    c.style.left = x || (catEl ? catEl.style.left : '50%');
+    c.style.top = y || (catEl ? catEl.style.top : '60%');
     const a = Math.random() * Math.PI * 2, r = 18 + Math.random() * 34;
     c.style.setProperty('--dx', (Math.cos(a) * r).toFixed(1) + 'px');
     c.style.setProperty('--dy', (Math.sin(a) * r * 0.6 - 14).toFixed(1) + 'px');
@@ -834,64 +959,132 @@ function pizzaCrumbs() {
                   ((r.top + r.height / 2 - fr.top) / fr.height * 100).toFixed(1) + '%');
 }
 
+// ---------- Золотая пицца ----------
+// Раз в 3–5 минут по полю пробегает золотая пицца: успел тапнуть — получил монеты.
+// После клика выбор: забрать сразу или посмотреть рекламу и забрать ×2.
+function scheduleGold() {
+  game.goldTimer = CONFIG.goldMin + Math.random() * (CONFIG.goldMax - CONFIG.goldMin);
+}
+function spawnGold() {
+  game.goldEl = h('div', null, el.field);
+  game.goldEl.id = 'gold-pizza';
+  game.goldEl.textContent = '🍕';
+  game.goldDir = Math.random() < 0.5 ? 1 : -1;
+  game.goldX = game.goldDir === 1 ? -10 : 110;
+  game.goldY = 12 + Math.random() * 45;
+  game.goldT = 0;
+  bind(game.goldEl, 'pointerdown', function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    goldenCaught();
+  });
+}
+function moveGold(dt) {
+  if (!game.goldEl) return;
+  game.goldT += dt;
+  const p = game.goldT / CONFIG.goldSpeed;
+  const x = game.goldX + (game.goldDir === 1 ? 1 : -1) * p * 120;
+  game.goldEl.style.left = x.toFixed(2) + '%';
+  game.goldEl.style.top = game.goldY + '%';
+  game.goldEl.style.transform = 'translate(-50%,-50%) rotate(' + Math.round(game.goldT * 140) + 'deg)';
+  if (p >= 1) { try { game.goldEl.remove(); } catch (e) {} game.goldEl = null; }
+}
+function goldenCaught() {
+  if (!game.goldEl) return;
+  try { game.goldEl.remove(); } catch (e) {}
+  game.goldEl = null;
+  game.goldReward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * CONFIG.goldMult);
+  el.goldText.textContent = 'Ты поймал золотую пиццу — она блестит и пахнет двойным сыром! Внутри ' + game.goldReward + ' 💰!';
+  el.btnGoldTake.textContent = 'Забрать ' + game.goldReward + ' 💰';
+  el.btnGoldX2.textContent = '📺 Забрать ×2 (' + (game.goldReward * 2) + ' 💰)';
+  game.paused = true; // поле замирает, пока выбираешь
+  el.goldOverlay.classList.remove('hidden');
+}
+function closeGold() {
+  el.goldOverlay.classList.add('hidden');
+  if (game.running) { game.paused = false; game.lastFrame = performance.now(); }
+}
+
 // ---------- Удар ----------
+function hitAnim(c) {
+  if (!c || !c.el) return;
+  c.el.classList.remove('hit');
+  void c.el.offsetWidth;
+  c.el.classList.add('hit');
+}
+
 function autoHit() {
+  const alive = aliveCats();
+  if (!alive.length) return;
+  const target = alive.reduce((best, c) => (!best || c.progress > best.progress ? c : best), null);
   const isCrit = Math.random() < critChance();
-  const dmg = tapDamage() * (isCrit ? CONFIG.critMult : 1);
-  game.catHP -= dmg;
-  el.cat.classList.remove('hit');
-  void el.cat.offsetWidth;
-  el.cat.classList.add('hit');
-  spawnFloat('-' + Math.round(dmg) + ' 🛸', isCrit ? 'crit' : '');
-  spawnCrumbs(4);
+  const dmg = tapDamage() * 0.5 * (isCrit ? CONFIG.critMult : 1);
+  target.hp -= dmg;
+  hitAnim(target);
+  spawnFloat('-' + Math.round(dmg) + ' 🛸', isCrit ? 'crit' : '', target.el);
+  spawnCrumbs(4, null, null, target.el);
   SFX.drone();
-  if (game.catHP <= 0) waveCleared();
+  updateCatHP(target);
+  if (target.hp <= 0) onCatDown(target);
   updateUI();
 }
 
-function onTap(e) {
-  e.preventDefault();
+function onTap(c, e) {
+  if (e && e.preventDefault) e.preventDefault();
   if (!game.running || game.paused || game.catState !== 'walking') return;
-  game.hitCount++;
-  if (game.catType === 'ninja' && game.hitCount % 4 === 0) {
-    spawnFloat('💨 мимо!', 'miss');
+  if (!c || !c.el || c.hp <= 0) return;
+  c.hitCount++;
+  if (c.type === 'ninja' && c.hitCount % 4 === 0) {
+    spawnFloat('💨 мимо!', 'miss', c.el);
     SFX.miss();
-    if (Math.random() < 0.4) showSpeech(MISS_PHRASES[Math.floor(Math.random() * MISS_PHRASES.length)], 1600);
-    el.cat.classList.remove('dodge');
-    void el.cat.offsetWidth;
-    el.cat.classList.add('dodge');
+    if (Math.random() < 0.4) showSpeech(MISS_PHRASES[Math.floor(Math.random() * MISS_PHRASES.length)], 1600, c.el);
+    c.el.classList.remove('dodge');
+    void c.el.offsetWidth;
+    c.el.classList.add('dodge');
     return;
   }
   const isCrit = Math.random() < critChance();
-  game.catHP -= tapDamage() * (isCrit ? CONFIG.critMult : 1);
+  c.hp -= tapDamage() * (isCrit ? CONFIG.critMult : 1);
   const now = performance.now();
   if (now - game.lastKnock >= CONFIG.knockCooldown) {
     game.lastKnock = now;
-    game.progress = Math.max(0, game.progress - CONFIG.knockback);
+    c.progress = Math.max(0, c.progress - knockNow());
   }
-  el.cat.classList.remove('hit');
-  void el.cat.offsetWidth;
-  el.cat.classList.add('hit');
-  spawnFloat('-' + Math.round(tapDamage() * (isCrit ? CONFIG.critMult : 1)), isCrit ? 'crit' : '');
-  spawnCrumbs(isCrit ? 9 : 6);
+  hitAnim(c);
+  spawnFloat('-' + Math.round(tapDamage() * (isCrit ? CONFIG.critMult : 1)), isCrit ? 'crit' : '', c.el);
+  spawnCrumbs(isCrit ? 9 : 6, null, null, c.el);
   SFX.tap(isCrit);
-  if (Math.random() < 0.25) showSpeech(HIT_PHRASES[Math.floor(Math.random() * HIT_PHRASES.length)], 1400);
-  if (game.catHP <= 0) waveCleared();
+  if (Math.random() < 0.25) showSpeech(HIT_PHRASES[Math.floor(Math.random() * HIT_PHRASES.length)], 1400, c.el);
+  updateCatHP(c);
+  if (c.hp <= 0) onCatDown(c);
   updateUI();
 }
 
 // ---------- Волны ----------
+function onCatDown(c) {
+  c.hp = 0;
+  c.dyingT = 0.6; // секунды на растворение
+  if (aliveCats().length === 0) waveCleared();
+}
+
 function waveCleared() {
-  const def = CAT_TYPES[game.catType];
-  let reward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult());
+  let reward = 0;
+  for (const c of game.cats) {
+    const def = CAT_TYPES[c.type];
+    reward += Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult() * c.rewardMult);
+  }
   const doubled = game.x2Next;
   if (doubled) { reward *= 2; game.x2Next = false; }
   addCoins(reward);
   state.bestWave = Math.max(state.bestWave, game.wave);
-  const rec = state.codex[game.catType];
-  const firstMeet = !rec.met;
-  rec.met = 1;
-  rec.defeated++;
+  let firstMeet = false;
+  const seen = {};
+  for (const c of game.cats) {
+    if (seen[c.type]) continue;
+    seen[c.type] = 1;
+    const rec = state.codex[c.type];
+    if (!rec.met) { firstMeet = true; rec.met = 1; }
+    rec.defeated++;
+  }
   if (game.catType === 'boss') BOSS_VOICE.say('win', BOSS_WIN_PHRASE, true);
   saveState();
   const newAch = checkAchievements();
@@ -908,10 +1101,10 @@ function waveCleared() {
   updateUI();
 }
 
-function catBites() {
+function catBites(c) {
   game.slices--;
   MEOW.play('bite');
-  showSpeech('Ням-ням!', 1500);
+  showSpeech('Ням-ням!', 1500, c ? c.el : null);
   el.field.classList.remove('bite-shake');
   void el.field.offsetWidth;
   el.field.classList.add('bite-shake');
@@ -927,7 +1120,7 @@ function catBites() {
 
 function endRun() {
   game.running = false;
-  el.cat.style.opacity = '0';
+  for (const c of game.cats) { try { c.el.style.opacity = '0'; } catch (e) {} }
   const reached = game.wave;
   const isNew = reached > state.bestWave;
   if (isNew) {
@@ -937,10 +1130,13 @@ function endRun() {
   }
   SFX.over();
   checkAchievements(); // тихо: баннер на экране результата не виден, галочки появятся в Мяудалие
-  el.resultText.textContent = 'Пицца съедена 😿 Дошёл до волны ' + reached +
-    '. Рекорд: ' + state.bestWave + '. Кот обиделся. Кот вернётся.';
+  el.resultText.textContent = 'Коты добрались до пиццы и слопали её! Шеф проиграл эту партию 😿' +
+    '\nДошёл до волны ' + reached + '. Рекорд: ' + state.bestWave + '.' +
+    '\nКоты довольны. Шеф вернётся за реваншем.';
   el.resultNew.classList.toggle('hidden', !isNew);
-  el.btnRevive.classList.remove('hidden');
+  const canRevive = !game.reviveUsed && state.bestWave >= CONFIG.bossEvery;
+  el.btnRevive.classList.toggle('hidden', !canRevive);
+  if (canRevive) el.btnRevive.textContent = '❤️ Восьмая жизнь: 📺 старт с волны ' + Math.max(2, Math.floor(state.bestWave * 0.8));
   if (isNew) el.resultNew.textContent = '🎉 Новый рекорд: ' + reached + '!';
   updateMenuButtons();
   showScreen('result');
@@ -965,10 +1161,14 @@ function startRun(startWave) {
   game.running = true;
   game.paused = false;
   game.x2Next = false;
+  game.reviveUsed = false;
+  if (game.goldEl) { try { game.goldEl.remove(); } catch (e) {} game.goldEl = null; }
+  game.goldReward = 0;
+  scheduleGold();
   game.lastFrame = performance.now();
   showScreen('game');
   SFX.waveStart();
-  spawnCat();
+  spawnPack();
   if (!state.tutorial) {
     state.tutorial = 1;
     saveState();
@@ -1026,7 +1226,7 @@ function refreshShop() {
     const it = el.shopItems[id];
     const maxed = lvl >= u.max;
     it.name.textContent = u.name;
-    it.badge.textContent = maxed ? 'МАКС' : 'Ур. ' + lvl + ' / ' + u.max;
+    it.badge.textContent = maxed ? 'МАКС' : (!isFinite(u.max) ? 'Ур. ' + lvl : 'Ур. ' + lvl + ' / ' + u.max);
     it.badge.classList.toggle('max', maxed);
     it.desc.textContent = u.effect(lvl);
     if (maxed) {
@@ -1132,31 +1332,46 @@ function tick(ts) {
   }
 
   if (game.catState === 'walking') {
-    game.frameT = (game.frameT || 0) + dt;
-    if (game.frameT > 0.3) {
-      game.frameT = 0;
-      game.walkFrame = !game.walkFrame;
-      if (game.spriteMode && SPRITES.walk1) el.catImg.src = game.walkFrame ? SPRITES.walk2 : SPRITES.walk1;
+    game.goldTimer -= dt;
+    if (game.goldTimer <= 0 && !game.goldEl) { spawnGold(); scheduleGold(); }
+    moveGold(dt);
+    for (const c of game.cats) {
+      if (c.hp <= 0) {
+        if (c.dyingT > 0) {
+          c.dyingT -= dt;
+          if (c.el) c.el.style.opacity = String(Math.max(0, c.dyingT / 0.6));
+          if (c.dyingT <= 0) { try { c.el.remove(); } catch (e) {} c.el = null; }
+        }
+        continue;
+      }
+      c.frameT = (c.frameT || 0) + dt;
+      if (c.frameT > 0.3) {
+        c.frameT = 0;
+        c.walkFrame = !c.walkFrame;
+        if (c.spriteMode && SPRITES.walk1 && c.el) c.img.src = c.walkFrame ? SPRITES.walk2 : SPRITES.walk1;
+      }
+      c.progress += dt / c.walkTime;
+      if (c.progress >= 1) { c.progress = 1; placeCat(c); catBites(c); break; }
+      else placeCat(c);
     }
-    if (game.speechT === undefined) game.speechT = 2.2;
-    game.speechT -= dt;
-    if (game.speechT <= 0) { showRandomPhrase(); game.speechT = 5 + Math.random() * 4; }
-    if (catagonInterval() > 0) {
-      game.catagonTimer -= dt;
-      if (game.catagonTimer <= 0) { game.catagonTimer = catagonInterval(); autoHit(); }
+    if (game.catState === 'walking') {
+      if (game.speechT === undefined) game.speechT = 2.2;
+      game.speechT -= dt;
+      if (game.speechT <= 0) { showRandomPhrase(); game.speechT = 5 + Math.random() * 4; }
+      if (catagonInterval() > 0) {
+        game.catagonTimer -= dt;
+        if (game.catagonTimer <= 0) { game.catagonTimer = catagonInterval(); autoHit(); }
+      }
     }
-    game.progress += dt / game.walkTime;
-    if (game.progress >= 1) { game.progress = 1; placeCat(); catBites(); }
-    else placeCat();
   } else if (game.catState === 'retreating') {
     game.retreatTimer -= dt;
-    game.progress = Math.max(0, game.retreatTimer / 1.5);
-    placeCat();
-    if (game.retreatTimer <= 0) { game.wave++; spawnCat(); }
+    const p = Math.max(0, game.retreatTimer / 1.5);
+    for (const c of game.cats) { c.progress = p; placeCat(c); }
+    if (game.retreatTimer <= 0) { game.wave++; spawnPack(); }
   } else if (game.catState === 'dying') {
     game.respawnTimer -= dt;
-    el.cat.style.opacity = String(Math.max(0, game.respawnTimer / 1.2));
-    if (game.respawnTimer <= 0) { game.wave++; spawnCat(); }
+    for (const c of game.cats) { if (c.el) c.el.style.opacity = String(Math.max(0, game.respawnTimer / 1.2)); }
+    if (game.respawnTimer <= 0) { game.wave++; spawnPack(); }
   }
   updateUI();
 }
@@ -1313,6 +1528,34 @@ bind(el.btnPause, 'click', openPause);
 bind(el.btnResume, 'click', resumeGame);
 bind(el.btnPauseMenu, 'click', toMenuFromPause);
 bind(el.btnCloseAds, 'click', closeAds);
+bind(el.btnOfflineTake, 'click', () => {
+  const n = pendingOffline;
+  pendingOffline = 0;
+  hideOffline();
+  if (n > 0) { addCoins(n); saveState(); showBanner('🌀 +' + n + ' 💰 от мыши-бухгалтера'); }
+  updateMenuButtons(); updateUI();
+});
+bind(el.btnOfflineX3, 'click', () => watchAd(() => {
+  const n = pendingOffline * 3;
+  pendingOffline = 0;
+  hideOffline();
+  if (n > 0) { addCoins(n); saveState(); showBanner('📺 ×3 от мыши-бухгалтера! +' + n + ' 💰'); }
+  updateMenuButtons(); updateUI();
+}));
+bind(el.btnGoldTake, 'click', () => {
+  const r = game.goldReward;
+  game.goldReward = 0;
+  closeGold();
+  if (r > 0) { addCoins(r); saveState(); showBanner('🍕 +' + r + ' 💰 от золотой пиццы!'); }
+  updateUI();
+});
+bind(el.btnGoldX2, 'click', () => watchAd(() => {
+  const r = game.goldReward * 2;
+  game.goldReward = 0;
+  closeGold();
+  if (r > 0) { addCoins(r); saveState(); showBanner('📺🍕 +' + r + ' 💰 — двойная золотая пицца!'); }
+  updateUI();
+}));
 bind(el.adsOverlay, 'click', e => { if (e.target === el.adsOverlay) closeAds(); });
 bind(el.btnAdX2, 'click', () => watchAd(() => {
   game.x2Next = true;
@@ -1329,17 +1572,13 @@ bind(el.btnAdBoost, 'click', () => watchAd(() => {
   showBanner('⚡ Час бухгалтера ×2 включён!');
 }));
 bind(el.btnRevive, 'click', () => watchAd(() => {
-  game.slices = 3;
-  game.catState = 'retreating';
-  game.retreatTimer = 1.5;
-  game.running = true;
-  game.paused = false;
-  game.lastFrame = performance.now();
+  const wave = Math.max(2, Math.floor(state.bestWave * 0.8));
+  game.reviveUsed = true;
   state.stat.revives++;
   saveState();
   const newAch = checkAchievements();
-  showScreen('game');
-  showBanner('❤️ Вторая жизнь! +3 пиццы, волна продолжается' + achLines(newAch));
+  startRun(wave);
+  showBanner('❤️ Восьмая жизнь! Старт с волны ' + wave + achLines(newAch));
 }));
 bind(el.btnCloseShop, 'click', closeShop);
 bind(el.shopOverlay, 'click', e => { if (e.target === el.shopOverlay) closeShop(); });
@@ -1347,7 +1586,7 @@ bind(el.btnCodex, 'click', openCodex);
 bind(el.btnCloseCodex, 'click', closeCodex);
 bind(el.codexOverlay, 'click', e => { if (e.target === el.codexOverlay) closeCodex(); });
 bind(el.btnReset, 'click', onReset);
-bind(el.cat, 'pointerdown', onTap);
+// Тапы вешаются на каждого кота в makeCat()
 document.addEventListener('dblclick', e => e.preventDefault());
 
 // Начальная попытка подгрузить SDK в фоне (не блокирует игру; при неудаче
@@ -1364,4 +1603,6 @@ if (!adsController && !adsLoading) {
 showScreen('menu');
 updateMenuButtons();
 updateUI();
+const offCoins = offlineIncome();
+if (offCoins > 0) { pendingOffline = offCoins; showOffline(offCoins); }
 requestAnimationFrame(tick);
