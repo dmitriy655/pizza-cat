@@ -133,6 +133,23 @@ function achLines(list) {
 const SPAWNS = [
   { x: 6, y: 8 }, { x: 94, y: 8 }, { x: 4, y: 35 }, { x: 96, y: 35 }, { x: 50, y: 6 },
 ];
+
+// ---------- Якорь пиццы: реальная верхняя кромка в % поля (кэш 300 мс) ----------
+let pizzaAnchorCache = null, pizzaAnchorAt = 0;
+function pizzaAnchor() {
+  const now = Date.now();
+  if (!pizzaAnchorCache || now - pizzaAnchorAt > 300) {
+    const pr = el.pizza.getBoundingClientRect(), fr = el.field.getBoundingClientRect();
+    if (pr.width && fr.width && fr.height) {
+      pizzaAnchorCache = {
+        cx: (pr.left + pr.width / 2 - fr.left) / fr.width * 100,
+        topPct: (pr.top - fr.top) / fr.height * 100
+      };
+      pizzaAnchorAt = now;
+    }
+  }
+  return pizzaAnchorCache;
+}
 const PIZZA = { x: 50, y: 88 };
 
 // ---------- Сохранение ----------
@@ -547,9 +564,12 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .link-btn{background:none;border:none;color:#a06a3c;font-size:15px;margin-top:14px;cursor:pointer;text-decoration:underline}
 .link-btn.danger{color:#c0392b}
 #screen-game{justify-content:flex-start;padding:0;background:#100d17}
-#hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(255,255,255,.75);border-radius:0 0 14px 14px;font-weight:bold;color:#5b3a1e;z-index:5}
-.hud-left,.hud-right{display:flex;gap:10px;align-items:center}
-.chip{background:#fff3bf;border-radius:10px;padding:2px 8px;font-size:13px}
+#hud{width:100%;display:flex;justify-content:space-between;align-items:center;padding:6px 12px;background:rgba(255,255,255,.75);border-radius:0 0 14px 14px;font-weight:bold;color:#5b3a1e;z-index:5}
+.hud-left{display:flex;flex-direction:column;gap:1px;align-items:flex-start}
+.hud-right{display:flex;gap:10px;align-items:center}
+.hud-row{display:flex;gap:5px;align-items:center;white-space:nowrap}
+.hud-row-sub{font-size:12px;color:#8a6a45}
+.chip{background:#fff3bf;border-radius:10px;padding:0 6px;font-size:11px}
 #shop-btn,#ad-btn,#pause-btn{background:rgba(255,233,201,.12);border:1px solid rgba(255,169,60,.7);border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px;color:#ffe9c9}
 #field{position:relative;width:100%;flex:1;overflow:hidden}
 #pizza{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);font-size:84px;z-index:2;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
@@ -629,17 +649,6 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 /* ===== Игровое поле: фон-площадка, спрайты, реплики, звук ===== */
 #field{background-color:#100d17;background-image:url('bg-tall.jpg');background-position:center top;background-size:cover;background-repeat:no-repeat}
 @media (orientation:landscape){#field{background-image:url('bg-wide.jpg');background-size:cover}}
-@media (orientation:portrait){#pizza{bottom:7%}}
-#share-btn{background:rgba(46,125,50,.35);border:1px solid rgba(102,187,106,.8);border-radius:10px;font-size:18px;cursor:pointer;padding:2px 8px;color:#c8f2c9}
-#shop-btn,#ad-btn,#pause-btn,#share-btn{font-size:18px;padding:2px 8px}
-.reward-btn:active{transform:translateY(2px);filter:brightness(.85)}
-.reward-btn.ad-loading{animation:adPulse 1s ease-in-out infinite;pointer-events:none}
-@keyframes adPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.3)}}
-.reward-btn.ad-lock{opacity:.45;pointer-events:none}
-#hud{padding:6px 10px}
-#hud .hud-left,#hud .hud-right{gap:6px}
-#hud .chip{padding:1px 6px;font-size:12px}
-#hud > div:nth-child(2){font-size:12px;text-align:center;white-space:nowrap;line-height:1.25}
 #hud{background:rgba(30,18,10,.92);border-bottom:2px solid #e8a13c;box-shadow:0 2px 8px rgba(0,0,0,.45);color:#ffe9c9;padding-top:calc(8px + env(safe-area-inset-top))}
 #hud .chip{background:rgba(255,211,59,.2);border:1px solid rgba(255,211,59,.55);color:#ffd43b}
 #pizza{width:118px;font-size:0}
@@ -711,11 +720,12 @@ bind(el.btnShareMenu, 'click', openShare);
   const gs = h('div', 'screen hidden', document.body); gs.id = 'screen-game';
   const hud = h('div', null, gs); hud.id = 'hud';
   const left = h('div', 'hud-left', hud);
-  el.coins = h('span', null, left);
-  el.income = h('span', 'chip hidden', left);
-  const mid = h('div', null, hud);
-  el.wave = h('div', null, mid);
-  el.slices = h('div', null, mid);
+  const leftTop = h('div', 'hud-row', left);
+  el.coins = h('span', null, leftTop);
+  el.income = h('span', 'chip hidden', leftTop);
+  const leftBot = h('div', 'hud-row hud-row-sub', left);
+  el.wave = h('div', null, leftBot);
+  el.slices = h('span', null, leftBot);
   const right = h('div', 'hud-right', hud);
   el.btnPause = h('button', null, right); el.btnPause.id = 'pause-btn'; el.btnPause.textContent = '⏸'; el.btnPause.title = 'Пауза';
   el.btnAd = h('button', null, right); el.btnAd.id = 'ad-btn'; el.btnAd.textContent = '📺'; el.btnAd.title = 'Бонусы за рекламу';
@@ -802,23 +812,17 @@ function showScreen(name) {
 }
 
 // ---------- Обновление интерфейса ----------
-function fmtCoins(n) {
-  n = Math.floor(n);
-  if (n >= 1000000) return (n / 1000000).toFixed(1).replace('.', ',') + 'М';
-  if (n >= 10000) return (n / 1000).toFixed(1).replace('.', ',') + 'К';
-  return String(n);
-}
 function updateUI() {
-  el.coins.textContent = '💰 ' + fmtCoins(state.coins);
+  el.coins.textContent = '💰 ' + Math.floor(state.coins);
+  el.wave.textContent = 'Волна ' + game.wave;
   const mini = SPRITES.pizza ? '<img src="' + SPRITES.pizza + '" alt="🍕" style="width:16px;vertical-align:-3px">' : '🍕';
-  el.wave.innerHTML = 'Волна ' + game.wave + ' &nbsp;·&nbsp; ' + (game.slices > 0 ? mini + ' ×' + Math.max(0, game.slices) : '—');
-  el.slices.style.display = 'none';
+  el.slices.innerHTML = game.slices > 0 ? ' · ' + mini + ' ×' + Math.max(0, game.slices) : '';
   el.income.classList.toggle('hidden', incomeRate() <= 0);
   el.income.textContent = (boostActive() ? '⚡×2 🌀 +' : '🌀 +') + incomeRate() + '/сек';
 }
 
 function updateMenuButtons() {
-  el.menuStats.textContent = '💰 ' + fmtCoins(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн';
+  el.menuStats.textContent = '💰 ' + Math.floor(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн';
   const ok = fastStartAvailable(), w = fastStartWave();
   el.btnFastMenu.classList.toggle('hidden', !ok);
   el.btnFastMenu.textContent = '💨 Быстрый старт: с волны ' + w;
@@ -828,10 +832,15 @@ function updateMenuButtons() {
 function placeCat(c) {
   if (!c || !c.el) return;
   const s = c.spawnPoint || SPAWNS[0];
-  let x = s.x + (PIZZA.x - s.x) * c.progress;
-  const y = s.y + (PIZZA.y - s.y) * c.progress;
   const sizePx = parseFloat(c.el.style.fontSize) || c.size || 56;
   const fieldW = el.field.clientWidth || 360;
+  const fieldH = el.field.clientHeight || 600;
+  // цель: ноги кота на верхней кромке пиццы; фолбэк — старая константа PIZZA
+  const a = pizzaAnchor();
+  const tX = a ? a.cx : PIZZA.x;
+  const tY = (a ? a.topPct : PIZZA.y) - (sizePx / fieldH) * 100;
+  let x = s.x + (tX - s.x) * c.progress;
+  const y = s.y + (tY - s.y) * c.progress;
   const halfPct = Math.min(12, (sizePx * 0.5 / fieldW) * 100);
   x = Math.min(100 - halfPct, Math.max(halfPct, x));
   c.el.style.left = x + '%';
@@ -1473,22 +1482,7 @@ function tellUser(msg) {
   try { alert(msg); } catch (e2) { console.warn('[pizza-cat] ' + msg); }
 }
 
-let adBusy = false;
-function watchAd(btn, onReward, onFail) {
-  if (adBusy) return; // второй тап во время загрузки — игнорируем молча
-  adBusy = true;
-  const adBtns = document.querySelectorAll('.reward-btn');
-  const restore = () => {
-    adBusy = false;
-    adBtns.forEach(b => b.classList.remove('ad-loading', 'ad-lock'));
-    if (btn && btn.dataset.adLabel) btn.textContent = btn.dataset.adLabel;
-  };
-  if (btn) {
-    btn.dataset.adLabel = btn.textContent;
-    btn.classList.add('ad-loading');
-    btn.textContent = '⏳ Загружаю ролик…';
-    adBtns.forEach(b => { if (b !== btn) b.classList.add('ad-lock'); });
-  }
+function watchAd(onReward, onFail) {
   if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
   ensureAds().then(ctrl => {
     let settled = false;
@@ -1496,7 +1490,6 @@ function watchAd(btn, onReward, onFail) {
       if (settled) return;
       settled = true;
       clearTimeout(watchdog);
-      restore();
       if (rewarded) {
         adsController = ctrl; // рабочий контроллер оставляем на следующие показы
         adFailStreak = 0;
@@ -1523,7 +1516,6 @@ function watchAd(btn, onReward, onFail) {
       err => finish(false, err)
     );
   }).catch(err => {
-    restore();
     console.warn('[pizza-cat] Реклама недоступна:', err);
     adFailStreak++;
     if (onFail) onFail(err);
@@ -1578,7 +1570,7 @@ bind(el.btnOfflineTake, 'click', () => {
   if (n > 0) { addCoins(n); saveState(); showBanner('🌀 +' + n + ' 💰 от мыши-бухгалтера'); }
   updateMenuButtons(); updateUI();
 });
-bind(el.btnOfflineX3, 'click', () => watchAd(el.btnOfflineX3, () => {
+bind(el.btnOfflineX3, 'click', () => watchAd(() => {
   const n = pendingOffline * 2;
   pendingOffline = 0;
   hideOffline();
@@ -1592,7 +1584,7 @@ bind(el.btnGoldTake, 'click', () => {
   if (r > 0) { addCoins(r); saveState(); showBanner('🍕 +' + r + ' 💰 от золотой пиццы!'); }
   updateUI();
 });
-bind(el.btnGoldX2, 'click', () => watchAd(el.btnGoldX2, () => {
+bind(el.btnGoldX2, 'click', () => watchAd(() => {
   const r = game.goldReward * 2;
   game.goldReward = 0;
   closeGold();
@@ -1600,7 +1592,7 @@ bind(el.btnGoldX2, 'click', () => watchAd(el.btnGoldX2, () => {
   updateUI();
 }));
 bind(el.adsOverlay, 'click', e => { if (e.target === el.adsOverlay) closeAds(); });
-bind(el.btnAdX2, 'click', () => watchAd(el.btnAdX2, () => {
+bind(el.btnAdX2, 'click', () => watchAd(() => {
   game.x2Next = true;
   state.stat.x2++;
   saveState();
@@ -1608,7 +1600,7 @@ bind(el.btnAdX2, 'click', () => watchAd(el.btnAdX2, () => {
   closeAds();
   showBanner('📺 ×2 активно: следующая отбита волна даст двойные монеты!' + achLines(newAch));
 }));
-bind(el.btnAdBoost, 'click', () => watchAd(el.btnAdBoost, () => {
+bind(el.btnAdBoost, 'click', () => watchAd(() => {
   state.boostUntil = Date.now() + 60 * 60 * 1000;
   saveState();
   closeAds();
@@ -1626,7 +1618,7 @@ function doRevive(free) {
     : '❤️ Восьмая жизнь! Старт с волны ') + wave + achLines(newAch));
 }
 bind(el.btnShareResult, 'click', openShare);
-bind(el.btnRevive, 'click', () => watchAd(el.btnRevive, () => doRevive(false), () => {
+bind(el.btnRevive, 'click', () => watchAd(() => doRevive(false), () => {
   if (adFailStreak >= 2) {
     adFailStreak = 0;
     doRevive(true);
@@ -1638,9 +1630,9 @@ const GAME_URL = 'https://t.me/Savepizzabot/savepizza';
 function shareTexts() {
   const lostWave = game.wave || state.bestWave || 1;
   return [
-    'Я защищал пиццу до волны ' + lostWave + ', но хвостатые шерстяные звери меня победили и забрали пиццу. Обзывали кожаным 🍕😅 Помоги отомстить!',
-    'Я — кот 🐾 У твоего кожаного друга я украл всю пиццу. Сможешь ли ты её защитить?',
-    'Мой рекорд в Котопицце — ' + state.bestWave + ' волн! Коты в шоке, пицца цела. Побьёшь?'
+    'Я защищал пиццу до волны ' + lostWave + ', но хвостатые шерстяные звери меня победили и забрали пиццу. Обзывали кожаным 🍕😅 Помоги отомстить: ' + GAME_URL,
+    'Я — кот 🐾 У твоего кожаного друга я украл всю пиццу. Сможешь ли ты её защитить? ' + GAME_URL,
+    'Мой рекорд в Котопицце — ' + state.bestWave + ' волн! Коты в шоке, пицца цела. Побьёшь? ' + GAME_URL
   ];
 }
 function tgShare(text) {
@@ -1650,7 +1642,7 @@ function tgShare(text) {
   else window.open(url, '_blank');
 }
 function nativeShare(text) {
-  return navigator.share({ title: 'Котопицца 🍕', text: text + '\n' + GAME_URL }).catch(() => {});
+  return navigator.share({ title: 'Котопицца 🍕', text: text }).catch(() => {});
 }
 function fallbackCopy(text, done) {
   const ta = document.createElement('textarea');
@@ -1686,8 +1678,8 @@ function openShare() {
   if (!el.shareOverlay) buildShareOverlay();
   el.shareText.textContent = pick;
   el.shareTg.onclick = () => tgShare(pick);
-  el.shareNative.onclick = () => nativeShare(pick + '\n' + GAME_URL);
-  el.shareCopy.onclick = () => copyShare(pick + '\n' + GAME_URL);
+  el.shareNative.onclick = () => nativeShare(pick);
+  el.shareCopy.onclick = () => copyShare(pick);
   el.shareNative.classList.toggle('hidden', !navigator.share);
   el.shareOverlay.classList.remove('hidden');
 }
