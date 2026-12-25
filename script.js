@@ -726,11 +726,9 @@ function buildUI() {
   h('h1', null, rs).textContent = 'Забег окончен';
   el.resultText = h('div', 'result-text', rs);
   el.resultNew = h('div', 'new-record hidden', rs);
-  el.btnRetry = h('button', 'big-btn', rs); el.btnRetry.textContent = 'Ещё раз';
   el.btnRevive = h('button', 'big-btn', rs); el.btnRevive.id = 'btn-revive';
   el.btnRevive.classList.add('hidden');
-  el.btnRevive.textContent = '❤️ Восьмая жизнь: 📺 старт с волны…';
-  el.btnFastResult = h('button', 'big-btn fast-btn hidden', rs);
+  el.btnRevive.textContent = '📺 Восьмая жизнь: вернуться с волны…';
   el.btnMenu = h('button', 'link-btn', rs); el.btnMenu.textContent = 'В меню';
 
   // ===== Магазин =====
@@ -801,8 +799,6 @@ function updateMenuButtons() {
   const ok = fastStartAvailable(), w = fastStartWave();
   el.btnFastMenu.classList.toggle('hidden', !ok);
   el.btnFastMenu.textContent = '💨 Быстрый старт: с волны ' + w;
-  el.btnFastResult.classList.toggle('hidden', !ok);
-  el.btnFastResult.textContent = '💨 Быстрый старт: с волны ' + w;
 }
 
 // ---------- Кот: не даём уехать за край экрана ----------
@@ -1135,9 +1131,10 @@ function endRun() {
     '\nДошёл до волны ' + reached + '. Рекорд: ' + state.bestWave + '.' +
     '\nКоты довольны. Шеф вернётся за реваншем.';
   el.resultNew.classList.toggle('hidden', !isNew);
-  const canRevive = !game.reviveUsed && state.bestWave >= CONFIG.bossEvery;
+  const canRevive = !game.reviveUsed && state.bestWave >= 2;
   el.btnRevive.classList.toggle('hidden', !canRevive);
-  if (canRevive) el.btnRevive.textContent = '❤️ Восьмая жизнь: 📺 старт с волны ' + Math.max(2, Math.floor(state.bestWave * 0.8));
+  if (canRevive) el.btnRevive.textContent = '📺 Восьмая жизнь: вернуться с волны ' + Math.max(2, Math.floor(state.bestWave * 0.8)) + ' (80% рекорда)';
+  else el.resultText.textContent += '\nВернуться в забег больше нельзя — продолжение только из меню.';
   if (isNew) el.resultNew.textContent = '🎉 Новый рекорд: ' + reached + '!';
   updateMenuButtons();
   showScreen('result');
@@ -1381,6 +1378,7 @@ function tick(ts) {
 let adsController = null;
 let adsLoading = false;
 let adsLoadWaiters = [];
+let adFailStreak = 0; // подряд неудачных показов рекламы — для «пощады» Восьмой жизни
 
 function tryInitController() {
   if (adsController) return true;
@@ -1452,7 +1450,7 @@ function tellUser(msg) {
   try { alert(msg); } catch (e2) { console.warn('[pizza-cat] ' + msg); }
 }
 
-function watchAd(onReward) {
+function watchAd(onReward, onFail) {
   if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
   ensureAds().then(ctrl => {
     let settled = false;
@@ -1462,9 +1460,12 @@ function watchAd(onReward) {
       clearTimeout(watchdog);
       if (rewarded) {
         adsController = ctrl; // рабочий контроллер оставляем на следующие показы
+        adFailStreak = 0;
         onReward();
       } else {
         adsController = null; // сброс: следующий тап создаст контроллер заново
+        adFailStreak++;
+        if (onFail) onFail(err);
         const msg = 'Ролик не показался (' + describeAdError(err) + '). Игра тут ни при чём — рекламный сервер не отдал ролик. Попробуй ещё раз через минуту.';
         if (el.adsNote) el.adsNote.textContent = msg;
         tellUser(msg);
@@ -1484,6 +1485,8 @@ function watchAd(onReward) {
     );
   }).catch(err => {
     console.warn('[pizza-cat] Реклама недоступна:', err);
+    adFailStreak++;
+    if (onFail) onFail(err);
     const msg = 'Реклама сейчас не отвечает (' + describeAdError(err) + '). Подожди пару секунд и попробуй снова.';
     if (el.adsNote) el.adsNote.textContent = msg;
     tellUser(msg);
@@ -1520,8 +1523,6 @@ buildUI();
 
 bind(el.btnPlay, 'click', () => startRun(1));
 bind(el.btnFastMenu, 'click', () => startRun(fastStartWave()));
-bind(el.btnFastResult, 'click', () => startRun(fastStartWave()));
-bind(el.btnRetry, 'click', () => startRun(1));
 bind(el.btnMenu, 'click', () => { showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
 bind(el.btnAd, 'click', openAds);
@@ -1572,14 +1573,22 @@ bind(el.btnAdBoost, 'click', () => watchAd(() => {
   closeAds();
   showBanner('⚡ Час бухгалтера ×2 включён!');
 }));
-bind(el.btnRevive, 'click', () => watchAd(() => {
+function doRevive(free) {
   const wave = Math.max(2, Math.floor(state.bestWave * 0.8));
   game.reviveUsed = true;
   state.stat.revives++;
   saveState();
   const newAch = checkAchievements();
   startRun(wave);
-  showBanner('❤️ Восьмая жизнь! Старт с волны ' + wave + achLines(newAch));
+  showBanner((free
+    ? '❤️ Пощада: реклама не отвечает — Восьмая жизнь бесплатно! Старт с волны '
+    : '❤️ Восьмая жизнь! Старт с волны ') + wave + achLines(newAch));
+}
+bind(el.btnRevive, 'click', () => watchAd(() => doRevive(false), () => {
+  if (adFailStreak >= 2) {
+    adFailStreak = 0;
+    doRevive(true);
+  }
 }));
 bind(el.btnCloseShop, 'click', closeShop);
 bind(el.shopOverlay, 'click', e => { if (e.target === el.shopOverlay) closeShop(); });
