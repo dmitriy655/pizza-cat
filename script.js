@@ -11,7 +11,7 @@ const CONFIG = {
   ninjaFromWave: 5, ninjaChance: 0.3,
   bossEvery: 10,
   goldMin: 180, goldMax: 300, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 3–5 мин, пробегает 8 с, награда ×3
-  offlineCap: 7200, // оффлайн-доход мыши копится максимум 2 часа
+  offlineCap: 3600, // оффлайн-доход мыши копится максимум 1 час
 };
 
 // ---------- Реклама (AdsGram) ----------
@@ -197,20 +197,20 @@ function addCoins(n) {
 }
 
 // ---------- Оффлайн-доход мыши-бухгалтера ----------
-// Пока приложение закрыто, мышь копит монеты по боевой ставке, но не дольше offlineCap (2 часа).
-// Рекламный буст ×2 на оффлайн НЕ действует — только живая бухгалтерия.
+// Пока приложение закрыто, мышь копит монеты по 50% боевой ставки, но не дольше offlineCap (1 час).
+// Реклама даёт ×2 к накопленному (потолок копления она не обходит).
 let pendingOffline = 0;
 function offlineIncome() {
   if (state.upgrades.vacuum <= 0 || !state.lastSeen) return 0;
   const sec = Math.min(CONFIG.offlineCap, Math.max(0, (Date.now() - state.lastSeen) / 1000));
-  return Math.floor(state.upgrades.vacuum * sec);
+  return Math.floor(state.upgrades.vacuum * sec * 0.5);
 }
 function showOffline(amount) {
   if (!el.offlineOverlay || amount < 1) return;
-  const mins = Math.max(1, Math.round(amount / state.upgrades.vacuum / 60));
+  const mins = Math.max(1, Math.round(amount / (state.upgrades.vacuum * 0.5) / 60));
   el.offlineText.textContent = 'Пока тебя не было (' + mins + ' мин), мышь-бухгалтер накопила ' + amount + ' 💰';
   el.btnOfflineTake.textContent = 'Забрать ' + amount + ' 💰';
-  el.btnOfflineX3.textContent = '📺 Забрать ×3 (' + (amount * 3) + ' 💰)';
+  el.btnOfflineX3.textContent = '📺 Забрать ×2 (' + (amount * 2) + ' 💰)';
   el.offlineOverlay.classList.remove('hidden');
 }
 function hideOffline() { if (el.offlineOverlay) el.offlineOverlay.classList.add('hidden'); }
@@ -625,8 +625,8 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes coinSway{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg)}}
 
 /* ===== Игровое поле: фон-площадка, спрайты, реплики, звук ===== */
-#field{background-color:#100d17;background-image:url('bg-tall.jpg');background-position:center top;background-size:auto 119%;background-repeat:no-repeat}
-@media (orientation:landscape){#field{background-image:url('bg-wide.jpg');background-size:auto 117%}}
+#field{background-color:#100d17;background-image:url('bg-tall.jpg');background-position:center top;background-size:cover;background-repeat:no-repeat}
+@media (orientation:landscape){#field{background-image:url('bg-wide.jpg');background-size:cover}}
 #hud{background:rgba(30,18,10,.92);border-bottom:2px solid #e8a13c;box-shadow:0 2px 8px rgba(0,0,0,.45);color:#ffe9c9;padding-top:calc(8px + env(safe-area-inset-top))}
 #hud .chip{background:rgba(255,211,59,.2);border:1px solid rgba(255,211,59,.55);color:#ffd43b}
 #pizza{width:118px;font-size:0}
@@ -1537,10 +1537,10 @@ bind(el.btnOfflineTake, 'click', () => {
   updateMenuButtons(); updateUI();
 });
 bind(el.btnOfflineX3, 'click', () => watchAd(() => {
-  const n = pendingOffline * 3;
+  const n = pendingOffline * 2;
   pendingOffline = 0;
   hideOffline();
-  if (n > 0) { addCoins(n); saveState(); showBanner('📺 ×3 от мыши-бухгалтера! +' + n + ' 💰'); }
+  if (n > 0) { addCoins(n); saveState(); showBanner('📺 ×2 от мыши-бухгалтера! +' + n + ' 💰'); }
   updateMenuButtons(); updateUI();
 }));
 bind(el.btnGoldTake, 'click', () => {
