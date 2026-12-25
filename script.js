@@ -12,6 +12,9 @@ const CONFIG = {
   bossEvery: 10,
   goldMin: 180, goldMax: 300, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 3–5 мин, пробегает 8 с, награда ×3
   offlineCap: 3600, // оффлайн-доход мыши копится максимум 1 час
+  guestHpBase: 140, guestHpPerWave: 12, // Гость дня: HP = сила тапа × (140 + 12 × рекорд волн)
+  guestWalkTime: 16, // Гость дня идёт кроссинг ровно 16 с — не зависит от роста скорости волн
+  guestReward: 12, // сундук за Гостя: (10 + 5 × рекорд волн) × 12 монет
 };
 
 // ---------- Реклама (AdsGram) ----------
@@ -26,12 +29,18 @@ const CAT_TYPES = {
             desc: 'Быстрый и увёртливый: каждый четвёртый удар уходит в молоко. Но два уворота подряд не бывает!' },
   boss:   { name: 'Кот-босс',   emoji: '🐯', hp: 4,   speed: 1.4, reward: 3,   size: 84,
             desc: 'Толстый, медленный и очень злой. Приходит каждая 10-я волна. Награда втрое жирнее.' },
+  guest:  { name: 'Гость дня',  emoji: '😼', hp: 1,   speed: 1,   reward: 0,   size: 105,
+            desc: 'Ежедневный толстяк с короной. Не убил за забег — он уйдёт и вернётся в следующем забеге этого же дня с оставшимся здоровьем. За победу: сундук монет и десертный топпинг.' },
 };
+
+// ---------- Топпинги (визуальная мета-прогрессия) ----------
+const TOPPINGS_BASE = ['🍄', '🫒', '🌿', '🌶️', '🧅', '🍍', '🥓', '🍤', '🍅', '🧀', '🥒', '🫑'];
+const TOPPINGS_UNIQUE = ['🍒', '🍓', '🍩', '🍯', '🫐', '🎂']; // десерты — только за Гостя дня
 
 const UPGRADES = {
   tap: {
     name: '👊 Пушистобой', baseCost: 25, mult: 1.35, max: Infinity,
-    effect: lvl => 'Урон тапа: ' + tapBase(lvl) + ' → ' + tapBase(lvl + 1) + '. Валерьянка умножает итог.'
+    effect: lvl => 'Урон тапа: ' + tapBase(lvl) + ' → ' + tapBase(lvl + 1) + '. Валерьянка умножает итог.' + (lvl >= 10 && !state.tapBranch ? ' Дорос до 10 уровня — выбери стиль боя в лавке!' : '')
   },
   valerian: {
     name: '🌿 Валерьянка', baseCost: 500, mult: 1.8, max: 4,
@@ -171,6 +180,9 @@ function loadState() {
   }
   const achievements = {};
   for (const k in achRaw) if (achRaw[k]) achievements[k] = 1;
+  const tp = s.toppings || {};
+  const tpBase = Array.isArray(tp.base) ? tp.base.filter(v => TOPPINGS_BASE.indexOf(v) >= 0) : [];
+  const tpUniq = Array.isArray(tp.uniq) ? tp.uniq.filter(v => TOPPINGS_UNIQUE.indexOf(v) >= 0) : [];
   const coins = Math.max(0, Math.floor(num(s.coins, 0)));
   const out = {
     coins: coins,
@@ -184,6 +196,7 @@ function loadState() {
       totalCoins: Math.max(0, Math.floor(num(st.totalCoins, 0))),
       revives: Math.max(0, Math.floor(num(st.revives, 0))),
       x2: Math.max(0, Math.floor(num(st.x2, 0))),
+      dailyBoss: Math.max(0, Math.floor(num(st.dailyBoss, 0))),
     },
     achievements: achievements,
     upgrades: {
@@ -196,6 +209,12 @@ function loadState() {
       meow: Math.min(2, Math.max(0, Math.floor(num(up.meow, 0)))),
     },
     codex: codex,
+    tapBranch: (s.tapBranch === 'quick' || s.tapBranch === 'heavy') ? s.tapBranch : null,
+    toppings: { seed: num(tp.seed, Math.floor(Math.random() * 997)), base: tpBase, uniq: tpUniq },
+    dailyBossDate: typeof s.dailyBossDate === 'string' ? s.dailyBossDate : '',
+    dailyBossMax: Math.max(0, Math.floor(num(s.dailyBossMax, 0))),
+    dailyBossHp: Math.max(0, Math.floor(num(s.dailyBossHp, 0))),
+    dailyDone: s.dailyDone ? 1 : 0,
   };
   // Миграция старых сейвов: всё, что уже в кошельке, засчитываем как заработанное.
   if (out.stat.totalCoins < out.coins) out.stat.totalCoins = out.coins;
@@ -204,6 +223,14 @@ function loadState() {
 function saveState() {
   try {
     state.lastSeen = Date.now();
+    // Гость дня: фиксируем остаток HP, чтобы он жил весь день между забегами
+    try {
+      if (state.dailyBossDate && state.dailyBossDate === todayKey() && !state.dailyDone && game.cats) {
+        for (const gc of game.cats) {
+          if (gc.type === 'guest' && gc.hp > 0) { state.dailyBossHp = Math.max(1, Math.round(gc.hp)); break; }
+        }
+      }
+    } catch (eSync) {}
     localStorage.setItem(SAVE_KEY, JSON.stringify(state));
   } catch (e) {}
 }
@@ -240,7 +267,8 @@ const tapDamage  = () => tapBase(state.upgrades.tap) * (1 + 0.15 * state.upgrade
 const knockNow   = () => CONFIG.knockback * Math.pow(0.97, game.wave);
 const catagonInterval = () => state.upgrades.catagon ? 1 / Math.pow(2, state.upgrades.catagon - 1) : 0;
 const salmonMult = () => 1 + 0.1 * state.upgrades.salmon;
-const critChance = () => Math.min(0.42, 0.1 + 0.04 * state.upgrades.crit);
+const critChance = () => Math.min(state.tapBranch === 'heavy' ? 0.5 : 0.42, 0.1 + 0.04 * state.upgrades.crit);
+const critMultNow = () => state.tapBranch === 'heavy' ? 3 : CONFIG.critMult;
 const boostActive = () => state.boostUntil > Date.now();
 const incomeRate = () => state.upgrades.vacuum * (boostActive() ? 2 : 1);
 const fastStartWave = () => Math.max(2, Math.floor(state.bestWave / 2));
@@ -257,8 +285,68 @@ const game = {
   lastKnock: 0, catagonTimer: 0,
   x2Next: false,   // награда за рекламу: следующая волна даст двойные монеты
   reviveUsed: false,   // «Восьмая жизнь»: одно возрождение за забег
+  guestPending: false, // Гость дня ждёт своего спавна в этом забеге
   goldTimer: 0, goldEl: null, goldT: 0, goldX: 0, goldY: 0, goldDir: 1, goldReward: 0,
 };
+
+// ---------- Гость дня ----------
+function todayKey() {
+  const d = new Date();
+  return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+function guestMaxHP() {
+  return Math.max(50, Math.round(tapDamage() * (CONFIG.guestHpBase + CONFIG.guestHpPerWave * Math.max(1, state.bestWave))));
+}
+function dailyCheck() {
+  const tk = todayKey();
+  if (state.dailyBossDate !== tk) {
+    state.dailyBossDate = tk;
+    state.dailyBossMax = guestMaxHP();
+    state.dailyBossHp = state.dailyBossMax;
+    state.dailyDone = 0;
+    saveState();
+  }
+  if (!state.dailyBossMax) { state.dailyBossMax = guestMaxHP(); state.dailyBossHp = state.dailyBossMax; }
+  if (!state.dailyDone && state.dailyBossHp < 1) state.dailyBossHp = state.dailyBossMax;
+}
+
+// ---------- Топпинги: отрисовка ----------
+function renderToppings() {
+  if (!el.pizza) return;
+  let layer = el.toppings;
+  if (!layer) { layer = h('div', null, el.pizza); layer.id = 'toppings'; el.toppings = layer; }
+  layer.innerHTML = '';
+  const base = state.toppings.base, uniq = state.toppings.uniq;
+  const maxShow = 9;
+  let shown;
+  if (uniq.length >= maxShow) shown = uniq.slice(0, maxShow);
+  else shown = uniq.concat(base.slice(0, maxShow - uniq.length));
+  const GA = 2.39996; // золотой угол — спираль без наложения
+  const rot = ((state.toppings.seed % 997) / 997) * Math.PI * 2;
+  for (let i = 0; i < shown.length; i++) {
+    const ang = rot + i * GA;
+    const rad = 0.10 + 0.56 * Math.sqrt((i + 1) / maxShow); // держимся в пределах ~66% радиуса
+    const s = h('span', 'topping', layer);
+    s.textContent = shown[i];
+    s.style.left = (50 + rad * 50 * Math.cos(ang)).toFixed(2) + '%';
+    s.style.top = (50 + rad * 50 * Math.sin(ang)).toFixed(2) + '%';
+    s.style.fontSize = '14px';
+  }
+}
+function renderToppingShelf() {
+  if (!el.toppingShelf) return;
+  el.toppingShelf.innerHTML = '';
+  const row = h('div', 'shelf-row', el.toppingShelf);
+  for (let i = 0; i < TOPPINGS_BASE.length; i++) {
+    const s = h('span', 'shelf-slot' + (i < state.toppings.base.length ? ' got' : ''), row);
+    s.textContent = i < state.toppings.base.length ? TOPPINGS_BASE[i] : '·';
+  }
+  for (const t of TOPPINGS_UNIQUE) {
+    if (state.toppings.uniq.indexOf(t) >= 0) { const s = h('span', 'shelf-slot got', row); s.textContent = t; }
+  }
+  el.toppingCount = h('div', 'shelf-count', el.toppingShelf);
+  el.toppingCount.textContent = '🍕 Начинка: ' + (state.toppings.base.length + state.toppings.uniq.length) + '/' + (TOPPINGS_BASE.length + TOPPINGS_UNIQUE.length);
+}
 
 // ---------- Предупреждения (без спама) ----------
 const warned = {};
@@ -688,6 +776,24 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 
 /* Уплотнение статусной строки */
 .hud-right{gap:6px}.hud-right button{padding:6px 10px}
+
+/* Топпинги на пицце */
+#toppings{position:absolute;inset:0;pointer-events:none;z-index:3}
+.topping{position:absolute;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 1px rgba(0,0,0,.55));animation:topDrop .55s cubic-bezier(.34,1.56,.64,1)}
+@keyframes topDrop{0%{transform:translate(-50%,-300%) scale(.4);opacity:0}70%{transform:translate(-50%,-40%) scale(1.12);opacity:1}100%{transform:translate(-50%,-50%) scale(1)}}
+/* Полка начинок в меню */
+.topping-shelf{display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 12px;background:rgba(255,243,224,.8);border:2px solid #b57b46;border-radius:14px;max-width:92%}
+.shelf-row{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}
+.shelf-slot{width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:14px;border-radius:50%;background:rgba(120,80,40,.14);color:transparent;opacity:.55}
+.shelf-slot.got{background:#fff3bf;border:2px solid #e8a13c;color:#5b3a1e;opacity:1;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.shelf-count{font-size:12px;font-weight:bold;color:#5b3a1e}
+/* Гость дня */
+.cat-unit.guest{z-index:5}
+.hp-bar.wide{width:112px;height:12px;border:2px solid #ffd43b}
+.guest-label{position:absolute;top:-22px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:bold;color:#ffd43b;text-shadow:0 1px 3px rgba(0,0,0,.75);white-space:nowrap;z-index:6}
+/* Вилка стиля боя */
+.branch-wrap{display:flex;gap:8px;margin-top:2px}
+.branch-wrap .buy-btn{flex:1}
 `;
 
 function injectStyles() {
@@ -728,6 +834,7 @@ function buildUI() {
   el.btnSound = h('button', 'soft-btn sound-btn', content); el.btnSound.textContent = state.sound ? '🔊 Звук: вкл' : '🔇 Звук: выкл';
   bind(el.btnSound, 'click', toggleSound);
 bind(el.btnShareMenu, 'click', openShare);
+  el.toppingShelf = h('div', 'topping-shelf', content); // полка начинок (к UI, не к фоновой картинке)
   el.btnReset = h('button', 'link-btn danger pale', content); el.btnReset.textContent = 'Сбросить прогресс';
 
   // ===== Игра =====
@@ -749,6 +856,7 @@ bind(el.btnShareMenu, 'click', openShare);
   el.pizza = h('div', null, field); el.pizza.id = 'pizza';
   el.pizzaEmoji = h('span', null, el.pizza); el.pizzaEmoji.textContent = '🍕';
   el.pizzaImg = h('img', null, el.pizza); el.pizzaImg.alt = 'Пицца'; el.pizzaImg.classList.add('hidden');
+  el.toppings = h('div', null, el.pizza); el.toppings.id = 'toppings'; // слой начинок
   // Коты создаются динамически на каждой волне: их 1–3 (Мяу-зов)
   el.speech = h('div', 'cat-speech hidden', field);
   el.banner = h('div', 'hidden', field); el.banner.id = 'banner';
@@ -779,6 +887,7 @@ bind(el.btnShareMenu, 'click', openShare);
   el.shopCoins = h('div', 'shop-coins', panel);
   el.shopNote = h('div', 'shop-note hidden', panel);
   el.shopList = h('div', null, panel);
+  el.branchCard = h('div', 'shop-item branch-card hidden', panel); // вилка стиля боя
   el.btnCloseShop = h('button', 'big-btn', panel); el.btnCloseShop.textContent = 'Продолжить';
   el.shopItems = {};
 
@@ -848,10 +957,12 @@ function updateUI() {
 }
 
 function updateMenuButtons() {
-  el.menuStats.textContent = '💰 ' + fmtShort(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн';
+  const gotT = state.toppings.base.length + state.toppings.uniq.length;
+  el.menuStats.textContent = '💰 ' + fmtShort(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн · 🍕 ' + gotT + '/' + (TOPPINGS_BASE.length + TOPPINGS_UNIQUE.length);
   const ok = fastStartAvailable(), w = fastStartWave();
   el.btnFastMenu.classList.toggle('hidden', !ok);
   el.btnFastMenu.textContent = '💨 Быстрый старт: с волны ' + w;
+  renderToppingShelf();
 }
 
 // ---------- Кот: не даём уехать за край экрана ----------
@@ -889,7 +1000,7 @@ function buildCatEl() {
   const emoji = h('span', 'cat-face', box); emoji.textContent = '🐱';
   const hpBar = h('div', 'hp-bar', box);
   const hpFill = h('div', 'hp-fill', hpBar);
-  return { el: box, img: img, emoji: emoji, hpFill: hpFill };
+  return { el: box, img: img, emoji: emoji, hpBar: hpBar, hpFill: hpFill };
 }
 
 function makeCat(type, def, w, rewardMult, spawnPoint) {
@@ -904,8 +1015,14 @@ function makeCat(type, def, w, rewardMult, spawnPoint) {
   c.spawnPoint = spawnPoint;
   c.hitCount = 0;
   c.dyingT = 0;
+  if (type === 'guest') {
+    // Гость дня: живёт весь день — HP берём из сейва, скорость фиксированная (толстяк не торопится)
+    c.maxHP = Math.max(1, Math.round(state.dailyBossHp || guestMaxHP()));
+    c.hp = c.maxHP;
+    c.walkTime = CONFIG.guestWalkTime;
+  }
   const flip = spawnPoint.x > 50 ? 'scaleX(-1)' : '';
-  const spKey = type === 'boss' ? 'boss' : (type === 'ninja' ? 'ninja' : 'walk1');
+  const spKey = (type === 'boss' || type === 'guest') ? 'boss' : (type === 'ninja' ? 'ninja' : 'walk1');
   if (SPRITES[spKey]) {
     c.img.src = SPRITES[spKey];
     c.img.classList.remove('hidden');
@@ -927,6 +1044,12 @@ function makeCat(type, def, w, rewardMult, spawnPoint) {
   void c.el.offsetWidth;
   c.el.classList.add('spawn-pop');
   if (type !== 'boss') c.el.classList.add('mini');
+  if (type === 'guest') {
+    c.el.classList.add('guest');
+    c.hpBar.classList.add('wide');
+    const lbl = h('div', 'guest-label', c.el);
+    lbl.textContent = '👑 Гость дня';
+  }
   bind(c.el, 'pointerdown', function (e) { onTap(c, e); });
   updateCatHP(c);
   return c;
@@ -953,6 +1076,12 @@ function spawnPack() {
   const pool = SPAWNS.slice();
   const points = [];
   for (let i = 0; i < types.length; i++) points.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  if (game.guestPending && game.wave >= 2 && primary !== 'boss') {
+    game.guestPending = false;
+    types.unshift('guest');
+    const gp = pool.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0] : (points[0] || SPAWNS[0]);
+    points.unshift(gp);
+  }
   for (let i = 0; i < types.length; i++) {
     game.cats.push(makeCat(types[i], CAT_TYPES[types[i]], w, i === 0 ? 1 : 0.75, points[i]));
   }
@@ -964,6 +1093,9 @@ function spawnPack() {
     SFX.boss(); MEOW.play('boss');
     BOSS_VOICE.say('p1', 'Кожаный, отдай пиццу!', true);
     game.speechT = 4.5 + Math.random() * 2;
+  } else if (types[0] === 'guest') {
+    showBanner('👑 Гость дня пришёл! Добей его — сундук и десерт.');
+    MEOW.play('boss');
   } else if (primary === 'normal' && Math.random() < 0.6) {
     MEOW.play('soft');
   }
@@ -1072,7 +1204,7 @@ function autoHit() {
   if (!alive.length) return;
   const target = alive.reduce((best, c) => (!best || c.progress > best.progress ? c : best), null);
   const isCrit = Math.random() < critChance();
-  const dmg = tapDamage() * 0.5 * (isCrit ? CONFIG.critMult : 1);
+  const dmg = tapDamage() * 0.5 * (isCrit ? critMultNow() : 1);
   target.hp -= dmg;
   hitAnim(target);
   spawnFloat('-' + Math.round(dmg) + ' 🧹', isCrit ? 'crit' : '', target.el);
@@ -1087,30 +1219,36 @@ function onTap(c, e) {
   if (e && e.preventDefault) e.preventDefault();
   if (!game.running || game.paused || game.catState !== 'walking') return;
   if (!c || !c.el || c.hp <= 0) return;
-  c.hitCount++;
-  if (c.type === 'ninja' && c.hitCount % 4 === 0) {
-    spawnFloat('💨 мимо!', 'miss', c.el);
-    SFX.miss();
-    if (Math.random() < 0.4) showSpeech(MISS_PHRASES[Math.floor(Math.random() * MISS_PHRASES.length)], 1600, c.el);
-    c.el.classList.remove('dodge');
-    void c.el.offsetWidth;
-    c.el.classList.add('dodge');
-    return;
-  }
-  const isCrit = Math.random() < critChance();
-  c.hp -= tapDamage() * (isCrit ? CONFIG.critMult : 1);
-  const now = performance.now();
-  if (now - game.lastKnock >= CONFIG.knockCooldown) {
-    game.lastKnock = now;
-    c.progress = Math.max(0, c.progress - knockNow());
-  }
-  hitAnim(c);
-  spawnFloat('-' + Math.round(tapDamage() * (isCrit ? CONFIG.critMult : 1)), isCrit ? 'crit' : '', c.el);
-  spawnCrumbs(isCrit ? 9 : 6, null, null, c.el);
-  SFX.tap(isCrit);
-  if (Math.random() < 0.25) showSpeech(HIT_PHRASES[Math.floor(Math.random() * HIT_PHRASES.length)], 1400, c.el);
-  updateCatHP(c);
-  if (c.hp <= 0) onCatDown(c);
+  const strike = function (second) {
+    if (c.hp <= 0) return;
+    c.hitCount++;
+    if (c.type === 'ninja' && c.hitCount % 4 === 0) {
+      spawnFloat('💨 мимо!', 'miss', c.el);
+      SFX.miss();
+      if (Math.random() < 0.4) showSpeech(MISS_PHRASES[Math.floor(Math.random() * MISS_PHRASES.length)], 1600, c.el);
+      c.el.classList.remove('dodge');
+      void c.el.offsetWidth;
+      c.el.classList.add('dodge');
+      return;
+    }
+    const isCrit = Math.random() < critChance();
+    const dmg = tapDamage() * (isCrit ? critMultNow() : 1);
+    c.hp -= dmg;
+    const now = performance.now();
+    if (!second && c.type !== 'guest' && now - game.lastKnock >= CONFIG.knockCooldown) {
+      game.lastKnock = now;
+      c.progress = Math.max(0, c.progress - knockNow());
+    }
+    hitAnim(c);
+    spawnFloat('-' + Math.round(dmg) + (second ? ' 👊×2' : ''), isCrit ? 'crit' : '', c.el);
+    spawnCrumbs(isCrit ? 9 : 6, null, null, c.el);
+    SFX.tap(isCrit);
+    if (Math.random() < 0.25) showSpeech(HIT_PHRASES[Math.floor(Math.random() * HIT_PHRASES.length)], 1400, c.el);
+    updateCatHP(c);
+    if (c.hp <= 0) onCatDown(c);
+  };
+  strike(false);
+  if (state.tapBranch === 'quick' && c.hp > 0 && Math.random() < 0.2) strike(true);
   updateUI();
 }
 
@@ -1141,12 +1279,33 @@ function waveCleared() {
     rec.defeated++;
   }
   if (game.catType === 'boss') BOSS_VOICE.say('win', BOSS_WIN_PHRASE, true);
+  let topTxt = '', guestTxt = '';
+  // Начинка: каждые 10 волн рекорда — новый топпинг на пиццу
+  const wantBase = Math.min(TOPPINGS_BASE.length, Math.floor(state.bestWave / 10));
+  if (wantBase > state.toppings.base.length) {
+    while (state.toppings.base.length < wantBase) state.toppings.base.push(TOPPINGS_BASE[state.toppings.base.length]);
+    topTxt = state.toppings.base[state.toppings.base.length - 1];
+    renderToppings();
+  }
+  // Гость дня побеждён: сундук монет + уникальный десертный топпинг
+  if (seen.guest && !state.dailyDone) {
+    state.dailyDone = 1;
+    state.stat.dailyBoss = (state.stat.dailyBoss || 0) + 1;
+    const chest = Math.round((10 + 5 * Math.max(1, state.bestWave)) * CONFIG.guestReward);
+    addCoins(chest);
+    const desert = TOPPINGS_UNIQUE.filter(t => state.toppings.uniq.indexOf(t) < 0)[0];
+    if (desert) state.toppings.uniq.push(desert);
+    guestTxt = '\n🎁 Сундук гостя: +' + chest + ' 💰' + (desert ? ' · Десерт: ' + desert : '');
+    renderToppings();
+  }
   saveState();
   const newAch = checkAchievements();
   if (game.wave % CONFIG.regenWaves === 0 && game.slices < CONFIG.maxSlices) game.slices++;
   let txt = '+' + reward + ' 💰  Волна ' + game.wave + ' отбита!';
   if (doubled) txt = '📺 ×2! ' + txt;
   if (firstMeet) txt += '\n🐱 Мяудали пополнены!';
+  if (topTxt) txt += '\n🍕 Новая начинка: ' + topTxt + '!';
+  if (guestTxt) txt += guestTxt;
   txt += achLines(newAch);
   showBanner(txt);
   SFX.coins();
@@ -1158,6 +1317,7 @@ function waveCleared() {
 
 function catBites(c) {
   game.slices--;
+  if (c && c.type === 'guest') { try { state.dailyBossHp = Math.max(1, Math.round(c.hp)); saveState(); } catch (eG) {} }
   MEOW.play('bite');
   showSpeech('Ням-ням!', 1500, c ? c.el : null);
   el.field.classList.remove('bite-shake');
@@ -1184,6 +1344,7 @@ function endRun() {
     console.log('[pizza-cat] Новый рекорд: ' + reached + ' волн');
   }
   SFX.over();
+  saveState(); // фиксируем остаток HP Гостя дня перед экраном результата
   checkAchievements(); // тихо: баннер на экране результата не виден, галочки появятся в Мяудалие
   el.resultText.textContent = 'Коты добрались до пиццы и слопали её! Шеф проиграл эту партию 😿' +
     '\nДошёл до волны ' + reached + '. Рекорд: ' + state.bestWave + '.' +
@@ -1218,6 +1379,8 @@ function startRun(startWave) {
   game.paused = false;
   game.x2Next = false;
   game.reviveUsed = false;
+  dailyCheck();
+  game.guestPending = !state.dailyDone && state.dailyBossHp > 0;
   if (game.goldEl) { try { game.goldEl.remove(); } catch (e) {} game.goldEl = null; }
   game.goldReward = 0;
   scheduleGold();
@@ -1296,6 +1459,30 @@ function refreshShop() {
       it.btn.classList.remove('max');
     }
   }
+  // Вилка: выбор стиля боя на 10-м уровне Пушистобоя
+  if (el.branchCard) {
+    if (state.upgrades.tap >= 10 && !state.tapBranch) {
+      el.branchCard.classList.remove('hidden');
+      el.branchCard.innerHTML = '';
+      const bn = h('div', 'name', el.branchCard); bn.textContent = '⚔️ Выбери стиль боя — навсегда!';
+      const bd = h('div', 'desc', el.branchCard);
+      bd.innerHTML = 'Пушистобой дорос до 10 уровня — время выбрать судьбу лапы:<br>💨 <b>Быстрые лапы</b> — 20% шанс второго удара тем же уроном.<br>💥 <b>Тяжёлая лапа</b> — крит до 50% и ×3 вместо ×2.';
+      const wrap = h('div', 'branch-wrap', el.branchCard);
+      const bq = h('button', 'buy-btn', wrap); bq.textContent = '💨 Быстрые лапы';
+      const bh = h('button', 'buy-btn', wrap); bh.textContent = '💥 Тяжёлая лапа';
+      bind(bq, 'click', () => chooseBranch('quick'));
+      bind(bh, 'click', () => chooseBranch('heavy'));
+    } else if (state.tapBranch) {
+      el.branchCard.classList.remove('hidden');
+      el.branchCard.innerHTML = '';
+      const bn2 = h('div', 'name', el.branchCard);
+      bn2.textContent = '⚔️ Стиль боя: ' + (state.tapBranch === 'quick' ? '💨 Быстрые лапы' : '💥 Тяжёлая лапа');
+      const bd2 = h('div', 'desc', el.branchCard);
+      bd2.textContent = state.tapBranch === 'quick' ? 'Каждый пятый тап бьёт дважды.' : 'Криты жирнее: шанс до 50%, урон ×3.';
+    } else {
+      el.branchCard.classList.add('hidden');
+    }
+  }
 }
 function buy(id) {
   const u = UPGRADES[id], lvl = state.upgrades[id];
@@ -1316,6 +1503,14 @@ function buy(id) {
   }
   refreshShop();
   updateUI();
+}
+
+function chooseBranch(br) {
+  if (state.tapBranch || state.upgrades.tap < 10) return;
+  state.tapBranch = br;
+  SFX.buy();
+  saveState();
+  refreshShop();
 }
 
 // ---------- Мяудали ----------
@@ -1341,7 +1536,7 @@ function refreshCodex() {
       const nm = h('div', 'name', item);
       if (SPRITES[id] || SPRITES.walk1) {
         const ic = h('img', 'codex-sprite', nm);
-        ic.src = SPRITES[id] || SPRITES.walk1;
+        ic.src = SPRITES[id] || (id === 'guest' ? SPRITES.boss : null) || SPRITES.walk1;
         ic.alt = def.name;
         nm.appendChild(document.createTextNode(' ' + def.name));
       } else nm.textContent = def.emoji + ' ' + def.name;
@@ -1762,6 +1957,8 @@ if (!adsController && !adsLoading) {
 }
 
 showScreen('menu');
+dailyCheck();
+renderToppings();
 updateMenuButtons();
 updateUI();
 const offCoins = offlineIncome();
