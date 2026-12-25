@@ -40,11 +40,11 @@ const UPGRADES = {
       : 'Урон тапа +' + (lvl * 15) + '% → +' + ((lvl + 1) * 15) + '%'
   },
   catagon: {
-    name: '🛸 Котогон-3000', baseCost: 500, mult: 2.0, max: 3,
+    name: '🧹 Пылесос «Дружба»', baseCost: 1000, mult: 2.0, max: 3,
     effect: lvl => {
-      if (lvl === 0) return 'Не куплен. После покупки: дрон сам бьёт кота каждые 2 с. Не провоцирует увороты ниндзя!';
-      const cur = 2 / Math.pow(2, lvl), next = 2 / Math.pow(2, lvl + 1);
-      return 'Дрон сам бьёт кота каждые ' + (cur >= 1 ? cur : cur.toFixed(1)) + ' с → ' + (next >= 1 ? next : next.toFixed(1)) + ' с. Не провоцирует увороты ниндзя!'
+      if (lvl === 0) return 'Не куплен. Кот-курьер дрейфует на пылесосе и таранит врагов раз в 1 с. Урон = 50% твоего тапа: растёт с Пушистобоем и Валерьянкой, критует, ниндзя не уворачивается. Пылесос не возражает — это и называется дружба.';
+      const cur = 1 / Math.pow(2, lvl - 1), next = 1 / Math.pow(2, lvl);
+      return 'Пылесос бьёт каждые ' + (cur >= 1 ? cur : cur.toFixed(2)) + ' с → ' + (next >= 1 ? next : next.toFixed(2)) + ' с. Урон = 50% твоего тапа: растёт с Пушистобоем и Валерьянкой, критует, ниндзя не уворачивается';
     }
   },
   salmon: {
@@ -102,7 +102,7 @@ const ACHIEVEMENTS = [
   { id: 'x2five',  icon: '📺', name: 'Двойная порция',      desc: 'Активировать ×2 за волну 5 раз',   check: () => state.stat.x2 >= 5 },
   { id: 'val1',    icon: '🌿', name: 'Первая доза',         desc: 'Купить Валерьянку',                check: () => state.upgrades.valerian >= 1 },
   { id: 'valmax',  icon: '🌿', name: 'Передоз',             desc: 'Валерьянка на максимум (4 ур.)',   check: () => state.upgrades.valerian >= 4 },
-  { id: 'drone',   icon: '🛸', name: 'Дрон на смене',       desc: 'Купить Котогон-3000',              check: () => state.upgrades.catagon >= 1 },
+  { id: 'drone',   icon: '🧹', name: 'Верхом на дружбе',    desc: 'Купить Пылесос «Дружба»',          check: () => state.upgrades.catagon >= 1 },
 ];
 
 function totalDefeated() {
@@ -220,7 +220,7 @@ let state = loadState();
 // ---------- Производные показатели ----------
 const tapDamage  = () => tapBase(state.upgrades.tap) * (1 + 0.15 * state.upgrades.valerian);
 const knockNow   = () => CONFIG.knockback * Math.pow(0.97, game.wave);
-const catagonInterval = () => state.upgrades.catagon ? 2 / Math.pow(2, state.upgrades.catagon) : 0;
+const catagonInterval = () => state.upgrades.catagon ? 1 / Math.pow(2, state.upgrades.catagon - 1) : 0;
 const salmonMult = () => 1 + 0.1 * state.upgrades.salmon;
 const critChance = () => Math.min(0.42, 0.1 + 0.04 * state.upgrades.crit);
 const boostActive = () => state.boostUntil > Date.now();
@@ -572,6 +572,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .float-dmg.miss{font-size:18px;color:#dbe4ff;text-shadow:0 1px 2px #22335d}
 @keyframes floatUp{from{transform:translate(-50%,0);opacity:1}to{transform:translate(-50%,-60px);opacity:0}}
 @keyframes critPop{0%{transform:translate(-50%,0) scale(1.5);opacity:1}30%{transform:translate(-50%,-10px) scale(1.2)}100%{transform:translate(-50%,-70px) scale(1);opacity:0}}
+#share-overlay{position:fixed;inset:0;background:rgba(43,26,8,.72);display:flex;align-items:center;justify-content:center;z-index:20}
 #shop-overlay,#codex-overlay,#ads-overlay,#pause-overlay,#offline-overlay,#gold-overlay{position:fixed;inset:0;background:rgba(43,26,8,.72);display:flex;align-items:center;justify-content:center;z-index:20}
 #gold-pizza{position:absolute;z-index:6;font-size:44px;cursor:pointer;filter:drop-shadow(0 0 8px #ffd54f) drop-shadow(0 0 20px rgba(255,193,7,.8));}
 #shop-panel,#ads-panel,#pause-panel{background:#fff3e0;border:3px solid #5d2e0c;border-radius:18px;padding:22px;max-width:420px;width:92%;max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.45);text-align:center}
@@ -611,6 +612,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .stats-capsule{background:rgba(255,243,224,.92);border:2px solid #5d2e0c;border-radius:999px;padding:6px 18px;color:#5d2e0c;font-weight:bold;font-size:15px;box-shadow:0 2px 0 rgba(93,46,12,.35)}
 .play-btn{background:#c0392b;color:#fff3e0;border:3px solid #5d2e0c;border-radius:16px;font-size:22px;font-weight:bold;padding:14px 56px;cursor:pointer;box-shadow:0 5px 0 #8e3b1a;animation:playBreath 2.4s ease-in-out infinite}
 .play-btn:active{animation:none;transform:translateY(3px);box-shadow:0 1px 0 #8e3b1a}
+.share-preview{background:rgba(255,255,255,.65);border:2px dashed #a06a3c;border-radius:12px;padding:10px 12px;font-size:14px;color:#5d2e0c;margin:10px 0;text-align:left;word-break:break-word}
 .soft-btn{background:rgba(255,243,224,.85);color:#5d2e0c;border:2px solid #5d2e0c;border-radius:14px;font-size:16px;font-weight:bold;padding:10px 28px;cursor:pointer;box-shadow:0 3px 0 rgba(93,46,12,.45)}
 .soft-btn:active{transform:translateY(2px);box-shadow:none}
 .link-btn.pale{color:rgba(93,46,12,.5);font-size:13px;text-shadow:0 1px 0 rgba(255,243,224,.4)}
@@ -688,8 +690,10 @@ function buildUI() {
   el.btnPlay = h('button', 'play-btn', content); el.btnPlay.textContent = 'Играть';
   el.btnFastMenu = h('button', 'soft-btn hidden', content);
   el.btnCodex = h('button', 'soft-btn', content); el.btnCodex.textContent = '🏆 Мяудали';
+  el.btnShareMenu = h('button', 'soft-btn', content); el.btnShareMenu.textContent = '📤 Поделиться';
   el.btnSound = h('button', 'soft-btn sound-btn', content); el.btnSound.textContent = state.sound ? '🔊 Звук: вкл' : '🔇 Звук: выкл';
   bind(el.btnSound, 'click', toggleSound);
+bind(el.btnShareMenu, 'click', openShare);
   el.btnReset = h('button', 'link-btn danger pale', content); el.btnReset.textContent = 'Сбросить прогресс';
 
   // ===== Игра =====
@@ -705,6 +709,7 @@ function buildUI() {
   el.btnPause = h('button', null, right); el.btnPause.id = 'pause-btn'; el.btnPause.textContent = '⏸'; el.btnPause.title = 'Пауза';
   el.btnAd = h('button', null, right); el.btnAd.id = 'ad-btn'; el.btnAd.textContent = '📺'; el.btnAd.title = 'Бонусы за рекламу';
   el.btnShop = h('button', null, right); el.btnShop.id = 'shop-btn'; el.btnShop.textContent = '🛒';
+  el.btnShare = h('button', null, right); el.btnShare.id = 'share-btn'; el.btnShare.textContent = '📤'; el.btnShare.title = 'Поделиться';
   const field = h('div', null, gs); field.id = 'field'; el.field = field;
   el.pizza = h('div', null, field); el.pizza.id = 'pizza';
   el.pizzaEmoji = h('span', null, el.pizza); el.pizzaEmoji.textContent = '🍕';
@@ -726,6 +731,7 @@ function buildUI() {
   h('h1', null, rs).textContent = 'Забег окончен';
   el.resultText = h('div', 'result-text', rs);
   el.resultNew = h('div', 'new-record hidden', rs);
+  el.btnShareResult = h('button', 'big-btn share-btn', rs); el.btnShareResult.textContent = '📤 Поделиться результатом';
   el.btnRevive = h('button', 'big-btn', rs); el.btnRevive.id = 'btn-revive';
   el.btnRevive.classList.add('hidden');
   el.btnRevive.textContent = '📺 Восьмая жизнь: вернуться с волны…';
@@ -1017,7 +1023,7 @@ function autoHit() {
   const dmg = tapDamage() * 0.5 * (isCrit ? CONFIG.critMult : 1);
   target.hp -= dmg;
   hitAnim(target);
-  spawnFloat('-' + Math.round(dmg) + ' 🛸', isCrit ? 'crit' : '', target.el);
+  spawnFloat('-' + Math.round(dmg) + ' 🧹', isCrit ? 'crit' : '', target.el);
   spawnCrumbs(4, null, null, target.el);
   SFX.drone();
   updateCatHP(target);
@@ -1525,6 +1531,7 @@ bind(el.btnPlay, 'click', () => startRun(1));
 bind(el.btnFastMenu, 'click', () => startRun(fastStartWave()));
 bind(el.btnMenu, 'click', () => { showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
+bind(el.btnShare, 'click', openShare);
 bind(el.btnAd, 'click', openAds);
 bind(el.btnPause, 'click', openPause);
 bind(el.btnResume, 'click', resumeGame);
@@ -1584,12 +1591,73 @@ function doRevive(free) {
     ? '❤️ Пощада: реклама не отвечает — Восьмая жизнь бесплатно! Старт с волны '
     : '❤️ Восьмая жизнь! Старт с волны ') + wave + achLines(newAch));
 }
+bind(el.btnShareResult, 'click', openShare);
 bind(el.btnRevive, 'click', () => watchAd(() => doRevive(false), () => {
   if (adFailStreak >= 2) {
     adFailStreak = 0;
     doRevive(true);
   }
 }));
+
+// ---------- Поделиться результатом ----------
+const GAME_URL = 'https://t.me/Savepizzabot/savepizza';
+function shareTexts() {
+  const lostWave = game.wave || state.bestWave || 1;
+  return [
+    'Я защищал пиццу до волны ' + lostWave + ', но хвостатые шерстяные звери меня победили и забрали пиццу. Обзывали кожаным 🍕😅 Помоги отомстить: ' + GAME_URL,
+    'Я — кот 🐾 У твоего кожаного друга я украл всю пиццу. Сможешь ли ты её защитить? ' + GAME_URL,
+    'Мой рекорд в Котопицце — ' + state.bestWave + ' волн! Коты в шоке, пицца цела. Побьёшь? ' + GAME_URL
+  ];
+}
+function tgShare(text) {
+  const url = 'https://t.me/share/url?url=' + encodeURIComponent(GAME_URL) + '&text=' + encodeURIComponent(text);
+  const wa = window.Telegram && window.Telegram.WebApp;
+  if (wa && typeof wa.openTelegramLink === 'function') wa.openTelegramLink(url);
+  else window.open(url, '_blank');
+}
+function nativeShare(text) {
+  return navigator.share({ title: 'Котопицца 🍕', text: text }).catch(() => {});
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.focus(); ta.select();
+  try { document.execCommand('copy'); done(); } catch (e) { showBanner('Не удалось скопировать 😿'); }
+  document.body.removeChild(ta);
+}
+function copyShare(text) {
+  const done = () => showBanner('📋 Скопировано! Отправь друзьям 🍕');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else fallbackCopy(text, done);
+}
+function buildShareOverlay() {
+  const ov = h('div', 'hidden', document.body); ov.id = 'share-overlay'; el.shareOverlay = ov;
+  const panel = h('div', null, ov); panel.id = 'shop-panel';
+  const h2 = h('h2', null, panel); h2.textContent = 'Поделиться 📤';
+  el.shareText = h('div', 'share-preview', panel);
+  el.shareTg = h('button', 'soft-btn', panel); el.shareTg.textContent = '✈️ Переслать в Telegram'; el.shareTg.style.display = 'block'; el.shareTg.style.margin = '8px auto';
+  el.shareNative = h('button', 'soft-btn', panel); el.shareNative.textContent = '📱 Меню телефона'; el.shareNative.style.display = 'block'; el.shareNative.style.margin = '8px auto';
+  el.shareCopy = h('button', 'soft-btn', panel); el.shareCopy.textContent = '📋 Скопировать текст'; el.shareCopy.style.display = 'block'; el.shareCopy.style.margin = '8px auto';
+  el.shareClose = h('button', 'link-btn', panel); el.shareClose.textContent = 'Закрыть';
+  bind(el.shareClose, 'click', () => el.shareOverlay.classList.add('hidden'));
+  bind(ov, 'click', e => { if (e.target === ov) el.shareOverlay.classList.add('hidden'); });
+}
+function openShare() {
+  const texts = shareTexts();
+  const pick = texts[Math.floor(Math.random() * texts.length)];
+  if (!el.shareOverlay) buildShareOverlay();
+  el.shareText.textContent = pick;
+  el.shareTg.onclick = () => tgShare(pick);
+  el.shareNative.onclick = () => nativeShare(pick);
+  el.shareCopy.onclick = () => copyShare(pick);
+  el.shareNative.classList.toggle('hidden', !navigator.share);
+  el.shareOverlay.classList.remove('hidden');
+}
+
 bind(el.btnCloseShop, 'click', closeShop);
 bind(el.shopOverlay, 'click', e => { if (e.target === el.shopOverlay) closeShop(); });
 bind(el.btnCodex, 'click', openCodex);
