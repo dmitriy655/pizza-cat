@@ -10,7 +10,7 @@ const CONFIG = {
   maxSlices: 8, regenWaves: 3, critMult: 2,
   ninjaFromWave: 5, ninjaChance: 0.3,
   bossEvery: 10,
-  goldMin: 90, goldMax: 150, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 1,5–2,5 мин чистого боя, пробегает 8 с, награда ×3
+  goldMin: 60, goldMax: 120, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 1,5–2,5 мин чистого боя, пробегает 8 с, награда ×3
   guestWalkTime: 16, // Гость дня: фиксированное время пути (сек), не зависит от волны
   offlineCap: 3600, // оффлайн-доход мыши копится максимум 1 час
   guestHpBase: 140, guestHpPerWave: 12, // Гость дня: HP = сила тапа × (140 + 12 × рекорд волн)
@@ -1735,7 +1735,7 @@ function adUnlockUI() {
     if (b.dataset.adLabel) { b.innerHTML = b.dataset.adLabel; delete b.dataset.adLabel; }
   });
 }
-function watchAd(onReward, onFail, btn) {
+function watchAd(btn, onReward, onFail) {
   if (adBusy) { adToast('Уже загружаю 🙂'); return; }
   adBusy = true;
   adLockUI(btn);
