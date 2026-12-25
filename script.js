@@ -15,6 +15,8 @@ const CONFIG = {
   offlineCap: 3600, // оффлайн-доход мыши копится максимум 1 час
   guestHpBase: 140, guestHpPerWave: 12, // Гость дня: HP = сила тапа × (140 + 12 × рекорд волн)
   guestReward: 12, // сундук за Гостя: (10 + 5 × рекорд волн) × 12 монет
+  rewardBoostFromWave: 30, rewardBoostPow: 1.1, // вариант B: после 30-й волны награда растёт ×1,1 за волну
+  finaleSlow: 1.2, finaleLock: 2.0, // кинематографичный финал: slow-mo дожёвывания 1,2 с, замок ввода 2 с
 };
 
 // ---------- Реклама (AdsGram) ----------
@@ -85,6 +87,11 @@ const UPGRADES = {
 };
 
 function tapBase(lvl) { return Math.round((1 + lvl) * Math.pow(1.06, lvl) * 10) / 10; }
+// Вариант B: после rewardBoostFromWave награда за волну растёт экспоненциально, догоняя цены апгрейдов
+function waveRewardMult(w) {
+  if (!CONFIG.rewardBoostFromWave || w <= CONFIG.rewardBoostFromWave) return 1;
+  return Math.pow(CONFIG.rewardBoostPow, w - CONFIG.rewardBoostFromWave);
+}
 function costOf(u, lvl) {
   if (u.prices) return u.prices[Math.min(lvl, u.prices.length - 1)];
   return Math.round(u.baseCost * Math.pow(u.mult, lvl));
@@ -289,6 +296,7 @@ const game = {
   reviveUsed: false,   // «Восьмая жизнь»: одно возрождение за забег
   guestPending: false, // Гость дня ждёт своего спавна в этом забеге
   goldTimer: 0, goldEl: null, goldT: 0, goldX: 0, goldY: 0, goldDir: 1, goldReward: 0,
+  finaleT: 0, inputLockUntil: 0, // кинематографичный финал: таймер slow-mo и замок ввода
 };
 
 // ---------- Гость дня ----------
@@ -724,6 +732,8 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #btn-revive{background:#34c759;box-shadow:0 4px 0 #2a9d4c;margin-top:14px}
 #btn-revive:active{box-shadow:0 1px 0 #2a9d4c}
 #btn-resume{margin-top:12px}
+@keyframes btnReveal{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.finale-btns{animation:btnReveal .5s ease .8s both}
 .result-text{color:#7a5230;font-size:18px;line-height:1.6;margin-bottom:10px}
 .new-record{color:#e8590c;font-weight:bold;font-size:20px;margin-bottom:20px}
 
@@ -1164,6 +1174,7 @@ function spawnGold() {
   game.goldT = 0;
   bind(game.goldEl, 'pointerdown', function (e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (finaleLocked() || game.catState !== 'walking') return;
     goldenCaught();
   });
 }
@@ -1181,7 +1192,7 @@ function goldenCaught() {
   if (!game.goldEl) return;
   try { game.goldEl.remove(); } catch (e) {}
   game.goldEl = null;
-  game.goldReward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * CONFIG.goldMult);
+  game.goldReward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * CONFIG.goldMult * waveRewardMult(game.wave));
   el.goldText.textContent = 'Ты поймал золотую пиццу — она блестит и пахнет двойным сыром! Внутри ' + game.goldReward + ' 💰!';
   el.btnGoldTake.textContent = 'Забрать ' + game.goldReward + ' 💰';
   el.btnGoldX2.textContent = '📺 Забрать ×2 (' + (game.goldReward * 2) + ' 💰)';
@@ -1265,7 +1276,7 @@ function waveCleared() {
   let reward = 0;
   for (const c of game.cats) {
     const def = CAT_TYPES[c.type];
-    reward += Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult() * c.rewardMult);
+    reward += Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult() * c.rewardMult * waveRewardMult(game.wave));
   }
   const doubled = game.x2Next;
   if (doubled) { reward *= 2; game.x2Next = false; }
@@ -1329,10 +1340,23 @@ function catBites(c) {
   el.pizza.classList.remove('shake');
   void el.pizza.offsetWidth;
   el.pizza.classList.add('shake');
-  if (game.slices <= 0) { endRun(); return; }
+  if (game.slices <= 0) { startFinale(); return; }
   game.catState = 'retreating';
   game.retreatTimer = 1.5;
   MEOW.play('sad');
+}
+
+function finaleLocked() { return Date.now() < (game.inputLockUntil || 0); }
+function startFinale() {
+  // Кинематографичный финал: время замедляется в 4 раза, ввод мёртв до полной активации кнопок
+  game.catState = 'finale';
+  game.finaleT = CONFIG.finaleSlow;
+  game.inputLockUntil = Date.now() + Math.round(CONFIG.finaleLock * 1000);
+  if (el.pizza) {
+    el.pizza.classList.remove('shake');
+    void el.pizza.offsetWidth;
+    el.pizza.classList.add('shake');
+  }
 }
 
 function endRun() {
@@ -1359,6 +1383,12 @@ function endRun() {
   else el.resultText.textContent += '\nВернуться в забег больше нельзя — продолжение только из меню.';
   if (isNew) el.resultNew.textContent = '🎉 Новый рекорд: ' + reached + '!';
   updateMenuButtons();
+  // Кнопки проявляются за 0,5 с с задержкой 0,8 с: активны ровно на 2-й секунде финала
+  for (const b of [el.btnShareResult, el.btnRevive, el.btnMenu]) {
+    b.classList.remove('finale-btns');
+    void b.offsetWidth;
+    b.classList.add('finale-btns');
+  }
   showScreen('result');
 }
 
@@ -1382,6 +1412,7 @@ function startRun(startWave) {
   game.paused = false;
   game.x2Next = false;
   game.reviveUsed = false;
+  game.inputLockUntil = 0;
   dailyCheck();
   game.guestPending = !state.dailyDone && state.dailyBossHp > 0;
   if (game.goldEl) { try { game.goldEl.remove(); } catch (e) {} game.goldEl = null; }
@@ -1629,6 +1660,13 @@ function tick(ts) {
     game.respawnTimer -= dt;
     for (const c of game.cats) { if (c.el) c.el.style.opacity = String(Math.max(0, game.respawnTimer / 1.2)); }
     if (game.respawnTimer <= 0) { game.wave++; spawnPack(); }
+  } else if (game.catState === 'finale') {
+    // Кинематографичный финал: коты дожёвывают в slow-mo (в 4 раза медленнее), потом экран результата
+    game.finaleT -= dt;
+    const slow = dt * 0.25;
+    for (const c of game.cats) { if (c.el) c.el.style.opacity = String(Math.max(0, game.finaleT / CONFIG.finaleSlow)); }
+    if (game.goldEl) moveGold(slow); // пролетающая пицца тоже замирает в slow-mo
+    if (game.finaleT <= 0) endRun();
   }
   updateUI();
 }
@@ -1813,7 +1851,7 @@ buildUI();
 
 bind(el.btnPlay, 'click', () => startRun(1));
 bind(el.btnFastMenu, 'click', () => startRun(fastStartWave()));
-bind(el.btnMenu, 'click', () => { showScreen('menu'); updateMenuButtons(); });
+bind(el.btnMenu, 'click', () => { if (finaleLocked()) return; showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
 bind(el.btnShare, 'click', openShare);
 bind(el.btnAd, 'click', openAds);
@@ -1875,13 +1913,13 @@ function doRevive(free) {
     ? '❤️ Пощада: реклама не отвечает — Восьмая жизнь бесплатно! Старт с волны '
     : '❤️ Восьмая жизнь! Старт с волны ') + wave + achLines(newAch));
 }
-bind(el.btnShareResult, 'click', openShare);
-bind(el.btnRevive, 'click', () => watchAd(el.btnRevive, () => doRevive(false), () => {
+bind(el.btnShareResult, 'click', () => { if (finaleLocked()) return; openShare(); });
+bind(el.btnRevive, 'click', () => { if (finaleLocked()) return; watchAd(el.btnRevive, () => doRevive(false), () => {
   if (adFailStreak >= 2) {
     adFailStreak = 0;
     doRevive(true);
   }
-}));
+}); });
 
 // ---------- Поделиться результатом ----------
 const GAME_URL = 'https://t.me/Savepizzabot/savepizza';
