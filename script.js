@@ -630,6 +630,16 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #field{background-color:#100d17;background-image:url('bg-tall.jpg');background-position:center top;background-size:cover;background-repeat:no-repeat}
 @media (orientation:landscape){#field{background-image:url('bg-wide.jpg');background-size:cover}}
 @media (orientation:portrait){#pizza{bottom:7%}}
+#share-btn{background:rgba(46,125,50,.35);border:1px solid rgba(102,187,106,.8);border-radius:10px;font-size:18px;cursor:pointer;padding:2px 8px;color:#c8f2c9}
+#shop-btn,#ad-btn,#pause-btn,#share-btn{font-size:18px;padding:2px 8px}
+.reward-btn:active{transform:translateY(2px);filter:brightness(.85)}
+.reward-btn.ad-loading{animation:adPulse 1s ease-in-out infinite;pointer-events:none}
+@keyframes adPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.3)}}
+.reward-btn.ad-lock{opacity:.45;pointer-events:none}
+#hud{padding:6px 10px}
+#hud .hud-left,#hud .hud-right{gap:6px}
+#hud .chip{padding:1px 6px;font-size:12px}
+#hud > div:nth-child(2){font-size:12px;text-align:center;white-space:nowrap;line-height:1.25}
 #hud{background:rgba(30,18,10,.92);border-bottom:2px solid #e8a13c;box-shadow:0 2px 8px rgba(0,0,0,.45);color:#ffe9c9;padding-top:calc(8px + env(safe-area-inset-top))}
 #hud .chip{background:rgba(255,211,59,.2);border:1px solid rgba(255,211,59,.55);color:#ffd43b}
 #pizza{width:118px;font-size:0}
@@ -792,17 +802,23 @@ function showScreen(name) {
 }
 
 // ---------- Обновление интерфейса ----------
+function fmtCoins(n) {
+  n = Math.floor(n);
+  if (n >= 1000000) return (n / 1000000).toFixed(1).replace('.', ',') + 'М';
+  if (n >= 10000) return (n / 1000).toFixed(1).replace('.', ',') + 'К';
+  return String(n);
+}
 function updateUI() {
-  el.coins.textContent = '💰 ' + Math.floor(state.coins);
-  el.wave.textContent = 'Волна ' + game.wave;
+  el.coins.textContent = '💰 ' + fmtCoins(state.coins);
   const mini = SPRITES.pizza ? '<img src="' + SPRITES.pizza + '" alt="🍕" style="width:16px;vertical-align:-3px">' : '🍕';
-  el.slices.innerHTML = game.slices > 0 ? mini + ' ×' + Math.max(0, game.slices) : '—';
+  el.wave.innerHTML = 'Волна ' + game.wave + ' &nbsp;·&nbsp; ' + (game.slices > 0 ? mini + ' ×' + Math.max(0, game.slices) : '—');
+  el.slices.style.display = 'none';
   el.income.classList.toggle('hidden', incomeRate() <= 0);
   el.income.textContent = (boostActive() ? '⚡×2 🌀 +' : '🌀 +') + incomeRate() + '/сек';
 }
 
 function updateMenuButtons() {
-  el.menuStats.textContent = '💰 ' + Math.floor(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн';
+  el.menuStats.textContent = '💰 ' + fmtCoins(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн';
   const ok = fastStartAvailable(), w = fastStartWave();
   el.btnFastMenu.classList.toggle('hidden', !ok);
   el.btnFastMenu.textContent = '💨 Быстрый старт: с волны ' + w;
@@ -1457,7 +1473,22 @@ function tellUser(msg) {
   try { alert(msg); } catch (e2) { console.warn('[pizza-cat] ' + msg); }
 }
 
-function watchAd(onReward, onFail) {
+let adBusy = false;
+function watchAd(btn, onReward, onFail) {
+  if (adBusy) return; // второй тап во время загрузки — игнорируем молча
+  adBusy = true;
+  const adBtns = document.querySelectorAll('.reward-btn');
+  const restore = () => {
+    adBusy = false;
+    adBtns.forEach(b => b.classList.remove('ad-loading', 'ad-lock'));
+    if (btn && btn.dataset.adLabel) btn.textContent = btn.dataset.adLabel;
+  };
+  if (btn) {
+    btn.dataset.adLabel = btn.textContent;
+    btn.classList.add('ad-loading');
+    btn.textContent = '⏳ Загружаю ролик…';
+    adBtns.forEach(b => { if (b !== btn) b.classList.add('ad-lock'); });
+  }
   if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
   ensureAds().then(ctrl => {
     let settled = false;
@@ -1465,6 +1496,7 @@ function watchAd(onReward, onFail) {
       if (settled) return;
       settled = true;
       clearTimeout(watchdog);
+      restore();
       if (rewarded) {
         adsController = ctrl; // рабочий контроллер оставляем на следующие показы
         adFailStreak = 0;
@@ -1491,6 +1523,7 @@ function watchAd(onReward, onFail) {
       err => finish(false, err)
     );
   }).catch(err => {
+    restore();
     console.warn('[pizza-cat] Реклама недоступна:', err);
     adFailStreak++;
     if (onFail) onFail(err);
@@ -1545,7 +1578,7 @@ bind(el.btnOfflineTake, 'click', () => {
   if (n > 0) { addCoins(n); saveState(); showBanner('🌀 +' + n + ' 💰 от мыши-бухгалтера'); }
   updateMenuButtons(); updateUI();
 });
-bind(el.btnOfflineX3, 'click', () => watchAd(() => {
+bind(el.btnOfflineX3, 'click', () => watchAd(el.btnOfflineX3, () => {
   const n = pendingOffline * 2;
   pendingOffline = 0;
   hideOffline();
@@ -1559,7 +1592,7 @@ bind(el.btnGoldTake, 'click', () => {
   if (r > 0) { addCoins(r); saveState(); showBanner('🍕 +' + r + ' 💰 от золотой пиццы!'); }
   updateUI();
 });
-bind(el.btnGoldX2, 'click', () => watchAd(() => {
+bind(el.btnGoldX2, 'click', () => watchAd(el.btnGoldX2, () => {
   const r = game.goldReward * 2;
   game.goldReward = 0;
   closeGold();
@@ -1567,7 +1600,7 @@ bind(el.btnGoldX2, 'click', () => watchAd(() => {
   updateUI();
 }));
 bind(el.adsOverlay, 'click', e => { if (e.target === el.adsOverlay) closeAds(); });
-bind(el.btnAdX2, 'click', () => watchAd(() => {
+bind(el.btnAdX2, 'click', () => watchAd(el.btnAdX2, () => {
   game.x2Next = true;
   state.stat.x2++;
   saveState();
@@ -1575,7 +1608,7 @@ bind(el.btnAdX2, 'click', () => watchAd(() => {
   closeAds();
   showBanner('📺 ×2 активно: следующая отбита волна даст двойные монеты!' + achLines(newAch));
 }));
-bind(el.btnAdBoost, 'click', () => watchAd(() => {
+bind(el.btnAdBoost, 'click', () => watchAd(el.btnAdBoost, () => {
   state.boostUntil = Date.now() + 60 * 60 * 1000;
   saveState();
   closeAds();
@@ -1593,7 +1626,7 @@ function doRevive(free) {
     : '❤️ Восьмая жизнь! Старт с волны ') + wave + achLines(newAch));
 }
 bind(el.btnShareResult, 'click', openShare);
-bind(el.btnRevive, 'click', () => watchAd(() => doRevive(false), () => {
+bind(el.btnRevive, 'click', () => watchAd(el.btnRevive, () => doRevive(false), () => {
   if (adFailStreak >= 2) {
     adFailStreak = 0;
     doRevive(true);
@@ -1605,9 +1638,9 @@ const GAME_URL = 'https://t.me/Savepizzabot/savepizza';
 function shareTexts() {
   const lostWave = game.wave || state.bestWave || 1;
   return [
-    'Я защищал пиццу до волны ' + lostWave + ', но хвостатые шерстяные звери меня победили и забрали пиццу. Обзывали кожаным 🍕😅 Помоги отомстить: ' + GAME_URL,
-    'Я — кот 🐾 У твоего кожаного друга я украл всю пиццу. Сможешь ли ты её защитить? ' + GAME_URL,
-    'Мой рекорд в Котопицце — ' + state.bestWave + ' волн! Коты в шоке, пицца цела. Побьёшь? ' + GAME_URL
+    'Я защищал пиццу до волны ' + lostWave + ', но хвостатые шерстяные звери меня победили и забрали пиццу. Обзывали кожаным 🍕😅 Помоги отомстить!',
+    'Я — кот 🐾 У твоего кожаного друга я украл всю пиццу. Сможешь ли ты её защитить?',
+    'Мой рекорд в Котопицце — ' + state.bestWave + ' волн! Коты в шоке, пицца цела. Побьёшь?'
   ];
 }
 function tgShare(text) {
@@ -1617,7 +1650,7 @@ function tgShare(text) {
   else window.open(url, '_blank');
 }
 function nativeShare(text) {
-  return navigator.share({ title: 'Котопицца 🍕', text: text }).catch(() => {});
+  return navigator.share({ title: 'Котопицца 🍕', text: text + '\n' + GAME_URL }).catch(() => {});
 }
 function fallbackCopy(text, done) {
   const ta = document.createElement('textarea');
@@ -1653,8 +1686,8 @@ function openShare() {
   if (!el.shareOverlay) buildShareOverlay();
   el.shareText.textContent = pick;
   el.shareTg.onclick = () => tgShare(pick);
-  el.shareNative.onclick = () => nativeShare(pick);
-  el.shareCopy.onclick = () => copyShare(pick);
+  el.shareNative.onclick = () => nativeShare(pick + '\n' + GAME_URL);
+  el.shareCopy.onclick = () => copyShare(pick + '\n' + GAME_URL);
   el.shareNative.classList.toggle('hidden', !navigator.share);
   el.shareOverlay.classList.remove('hidden');
 }
