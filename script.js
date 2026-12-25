@@ -10,10 +10,10 @@ const CONFIG = {
   maxSlices: 8, regenWaves: 3, critMult: 2,
   ninjaFromWave: 5, ninjaChance: 0.3,
   bossEvery: 10,
-  goldMin: 180, goldMax: 300, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 3–5 мин, пробегает 8 с, награда ×3
+  goldMin: 90, goldMax: 150, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 1,5–2,5 мин чистого боя, пробегает 8 с, награда ×3
+  guestWalkTime: 16, // Гость дня: фиксированное время пути (сек), не зависит от волны
   offlineCap: 3600, // оффлайн-доход мыши копится максимум 1 час
   guestHpBase: 140, guestHpPerWave: 12, // Гость дня: HP = сила тапа × (140 + 12 × рекорд волн)
-  guestWalkTime: 16, // Гость дня идёт кроссинг ровно 16 с — не зависит от роста скорости волн
   guestReward: 12, // сундук за Гостя: (10 + 5 × рекорд волн) × 12 монет
 };
 
@@ -29,7 +29,7 @@ const CAT_TYPES = {
             desc: 'Быстрый и увёртливый: каждый четвёртый удар уходит в молоко. Но два уворота подряд не бывает!' },
   boss:   { name: 'Кот-босс',   emoji: '🐯', hp: 4,   speed: 1.4, reward: 3,   size: 84,
             desc: 'Толстый, медленный и очень злой. Приходит каждая 10-я волна. Награда втрое жирнее.' },
-  guest:  { name: 'Гость дня',  emoji: '😼', hp: 1,   speed: 1,   reward: 0,   size: 105,
+  guest:  { name: 'Гость дня',  emoji: '😼', hp: 1,   speed: 2,   reward: 0,   size: 105,
             desc: 'Ежедневный толстяк с короной. Не убил за забег — он уйдёт и вернётся в следующем забеге этого же дня с оставшимся здоровьем. За победу: сундук монет и десертный топпинг.' },
 };
 
@@ -215,6 +215,7 @@ function loadState() {
     dailyBossMax: Math.max(0, Math.floor(num(s.dailyBossMax, 0))),
     dailyBossHp: Math.max(0, Math.floor(num(s.dailyBossHp, 0))),
     dailyDone: s.dailyDone ? 1 : 0,
+    goldRest: Math.max(0, Math.floor(num(s.goldRest, 0))),
   };
   // Миграция старых сейвов: всё, что уже в кошельке, засчитываем как заработанное.
   if (out.stat.totalCoins < out.coins) out.stat.totalCoins = out.coins;
@@ -231,6 +232,7 @@ function saveState() {
         }
       }
     } catch (eSync) {}
+    try { if (game && typeof game.goldTimer === 'number') state.goldRest = Math.max(0, Math.round(game.goldTimer)); } catch (eGold) {}
     localStorage.setItem(SAVE_KEY, JSON.stringify(state));
   } catch (e) {}
 }
@@ -784,8 +786,8 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 /* Полка начинок в меню */
 .topping-shelf{display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 12px;background:rgba(255,243,224,.8);border:2px solid #b57b46;border-radius:14px;max-width:92%}
 .shelf-row{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}
-.shelf-slot{width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:14px;border-radius:50%;background:rgba(120,80,40,.14);color:transparent;opacity:.55}
-.shelf-slot.got{background:#fff3bf;border:2px solid #e8a13c;color:#5b3a1e;opacity:1;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.shelf-slot{width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:14px;border-radius:50%;box-sizing:border-box;background:rgba(120,80,40,.14);color:transparent;opacity:.55}
+.shelf-slot.got{background:#ffe9c2;border:2px solid #e8a54b;opacity:1;color:#7a4a1f;box-shadow:0 1px 3px rgba(0,0,0,.3)}
 .shelf-count{font-size:12px;font-weight:bold;color:#5b3a1e}
 /* Гость дня */
 .cat-unit.guest{z-index:5}
@@ -1011,15 +1013,15 @@ function makeCat(type, def, w, rewardMult, spawnPoint) {
   c.maxHP = Math.max(1, Math.round(CONFIG.baseHP * Math.pow(CONFIG.hpGrowth, w) * def.hp));
   c.hp = c.maxHP;
   c.walkTime = Math.max(CONFIG.minWalkTime, CONFIG.baseWalkTime * Math.pow(CONFIG.speedGrowth, w)) * def.speed;
+  if (type === 'guest') c.walkTime = CONFIG.guestWalkTime; // Гость: медленно, но неуклонно, без ускорения волн
   c.progress = 0;
   c.spawnPoint = spawnPoint;
   c.hitCount = 0;
   c.dyingT = 0;
   if (type === 'guest') {
-    // Гость дня: живёт весь день — HP берём из сейва, скорость фиксированная (толстяк не торопится)
+    // Гость дня: живёт весь день — HP берём из сейва
     c.maxHP = Math.max(1, Math.round(state.dailyBossHp || guestMaxHP()));
     c.hp = c.maxHP;
-    c.walkTime = CONFIG.guestWalkTime;
   }
   const flip = spawnPoint.x > 50 ? 'scaleX(-1)' : '';
   const spKey = (type === 'boss' || type === 'guest') ? 'boss' : (type === 'ninja' ? 'ninja' : 'walk1');
@@ -1335,6 +1337,7 @@ function catBites(c) {
 
 function endRun() {
   game.running = false;
+  scheduleGold(); // поражение — единственный момент полного сброса таймера золотой пиццы
   for (const c of game.cats) { try { c.el.style.opacity = '0'; } catch (e) {} }
   const reached = game.wave;
   const isNew = reached > state.bestWave;
@@ -1383,7 +1386,9 @@ function startRun(startWave) {
   game.guestPending = !state.dailyDone && state.dailyBossHp > 0;
   if (game.goldEl) { try { game.goldEl.remove(); } catch (e) {} game.goldEl = null; }
   game.goldReward = 0;
-  scheduleGold();
+  // Золотая пицца: таймер переживает забеги (лавка/меню — пауза), сброс только при поражении
+  if (state.goldRest > 0) { game.goldTimer = state.goldRest; state.goldRest = 0; }
+  else if (game.goldTimer <= 0) scheduleGold();
   game.lastFrame = performance.now();
   showScreen('game');
   SFX.waveStart();
@@ -1559,6 +1564,7 @@ function onReset() {
     resetArmed = false;
     try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
     state = loadState();
+    game.goldTimer = 0;
     el.btnReset.textContent = 'Сбросить прогресс';
     updateMenuButtons();
     showBanner('Прогресс сброшен. С чистого листа!');
