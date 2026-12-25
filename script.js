@@ -136,6 +136,7 @@ const SPAWNS = [
 
 // ---------- Якорь пиццы: реальная верхняя кромка в % поля (кэш 300 мс) ----------
 let pizzaAnchorCache = null, pizzaAnchorAt = 0;
+let uiWaveShown = 0;
 function pizzaAnchor() {
   const now = Date.now();
   if (!pizzaAnchorCache || now - pizzaAnchorAt > 300) {
@@ -568,12 +569,23 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .hud-left{display:flex;flex-direction:column;gap:1px;align-items:flex-start}
 .hud-right{display:flex;gap:10px;align-items:center}
 .hud-row{display:flex;gap:5px;align-items:center;white-space:nowrap}
-.hud-row-sub{font-size:12px;color:#8a6a45}
+.hud-row-sub{font-size:12px;color:#ffd28f;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.55)}
 .chip{background:#fff3bf;border-radius:10px;padding:0 6px;font-size:11px}
+#ads-panel .big-btn{margin-bottom:14px}
+.reward-btn.ad-loading{pointer-events:none;animation:adpulse 1s ease-in-out infinite}
+.reward-btn.ad-lock{pointer-events:none;opacity:.55}
+@keyframes adpulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.25)}}
+#ad-toast{position:fixed;left:50%;bottom:18%;transform:translateX(-50%) translateY(8px);background:rgba(40,24,10,.92);color:#ffe9c9;border:1px solid #e8a13c;border-radius:12px;padding:8px 14px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:99;max-width:80vw;text-align:center}
+#ad-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #shop-btn,#ad-btn,#pause-btn{background:rgba(255,233,201,.12);border:1px solid rgba(255,169,60,.7);border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px;color:#ffe9c9}
+#share-btn{background:rgba(52,199,89,.16);border:1px solid rgba(76,217,100,.8);border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px;color:#b9f6ca}
+#share-btn:active{transform:translateY(1px)}
 #field{position:relative;width:100%;flex:1;overflow:hidden}
 #pizza{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);font-size:84px;z-index:2;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
 #pizza.shake{animation:shake .3s}
+#hud .hud-row-sub{color:#ffd28f}
+#hud .flash{animation:waveflash 1.1s ease}
+@keyframes waveflash{0%{color:#fff3c4;text-shadow:0 0 12px rgba(255,208,80,.95)}70%{color:#fff3c4;text-shadow:0 0 8px rgba(255,208,80,.6)}100%{color:#ffd28f;text-shadow:0 1px 2px rgba(0,0,0,.55)}}
 @keyframes shake{0%,100%{transform:translateX(-50%)}25%{transform:translateX(-55%) rotate(-6deg)}75%{transform:translateX(-45%) rotate(6deg)}}
 .cat-unit{position:absolute;font-size:56px;line-height:1;cursor:pointer;z-index:4;filter:drop-shadow(0 4px 4px rgba(0,0,0,.3));transition:opacity .4s,filter .1s;text-align:center;touch-action:none}
 .cat-unit::before{content:'';position:absolute;inset:-12px;}
@@ -616,7 +628,8 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .buy-btn.max{background:#f59f00;color:#5b3a1e;box-shadow:0 3px 0 #c07f00}
 #ads-panel h2,#pause-panel h2{display:inline-block;background:linear-gradient(180deg,#8a5a2e,#6b3f1a);color:#ffe9c9;font-size:20px;padding:6px 24px;border-radius:12px;border:2px solid #5d2e0c;box-shadow:0 3px 0 #3d2410;margin-bottom:10px}
 .ads-note{color:#7a5230;font-size:14px;margin-bottom:14px;line-height:1.5}
-.reward-btn{background:#34c759;color:#fff;border:none;border-radius:10px;padding:10px 16px;font-weight:bold;cursor:pointer;width:100%;margin-bottom:10px;font-size:16px}
+.reward-btn{background:#34c759;color:#fff;border:none;border-radius:10px;padding:10px 16px;font-weight:bold;cursor:pointer;width:100%;margin-bottom:10px;font-size:16px;box-shadow:0 3px 0 #2a9d4c;transition:transform .05s}
+.reward-btn:not(:disabled):active{transform:translateY(3px);box-shadow:0 1px 0 #2a9d4c}
 .reward-btn:disabled{background:#b0a08c;cursor:default}
 #btn-revive{background:#34c759;box-shadow:0 4px 0 #2a9d4c;margin-top:14px}
 #btn-revive:active{box-shadow:0 1px 0 #2a9d4c}
@@ -649,6 +662,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 /* ===== Игровое поле: фон-площадка, спрайты, реплики, звук ===== */
 #field{background-color:#100d17;background-image:url('bg-tall.jpg');background-position:center top;background-size:cover;background-repeat:no-repeat}
 @media (orientation:landscape){#field{background-image:url('bg-wide.jpg');background-size:cover}}
+@media (orientation:portrait){#pizza{bottom:7%}}
 #hud{background:rgba(30,18,10,.92);border-bottom:2px solid #e8a13c;box-shadow:0 2px 8px rgba(0,0,0,.45);color:#ffe9c9;padding-top:calc(8px + env(safe-area-inset-top))}
 #hud .chip{background:rgba(255,211,59,.2);border:1px solid rgba(255,211,59,.55);color:#ffd43b}
 #pizza{width:118px;font-size:0}
@@ -812,9 +826,21 @@ function showScreen(name) {
 }
 
 // ---------- Обновление интерфейса ----------
+function fmtShort(n) {
+  n = Math.floor(n);
+  if (n < 10000) return String(n);
+  if (n < 1000000) return (n / 1000).toFixed(1).replace('.', ',').replace(',0', '') + 'К';
+  return (n / 1000000).toFixed(2).replace('.', ',').replace(/,?0+$/, '') + 'М';
+}
 function updateUI() {
-  el.coins.textContent = '💰 ' + Math.floor(state.coins);
+  el.coins.textContent = '💰 ' + fmtShort(state.coins);
   el.wave.textContent = 'Волна ' + game.wave;
+  if (uiWaveShown !== game.wave) {
+    uiWaveShown = game.wave;
+    el.wave.classList.remove('flash');
+    void el.wave.offsetWidth;
+    el.wave.classList.add('flash');
+  }
   const mini = SPRITES.pizza ? '<img src="' + SPRITES.pizza + '" alt="🍕" style="width:16px;vertical-align:-3px">' : '🍕';
   el.slices.innerHTML = game.slices > 0 ? ' · ' + mini + ' ×' + Math.max(0, game.slices) : '';
   el.income.classList.toggle('hidden', incomeRate() <= 0);
@@ -822,7 +848,7 @@ function updateUI() {
 }
 
 function updateMenuButtons() {
-  el.menuStats.textContent = '💰 ' + Math.floor(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн';
+  el.menuStats.textContent = '💰 ' + fmtShort(state.coins) + ' · Рекорд: ' + state.bestWave + ' волн';
   const ok = fastStartAvailable(), w = fastStartWave();
   el.btnFastMenu.classList.toggle('hidden', !ok);
   el.btnFastMenu.textContent = '💨 Быстрый старт: с волны ' + w;
@@ -1240,7 +1266,7 @@ function closeShop() {
   game.lastFrame = performance.now();
 }
 function refreshShop() {
-  el.shopCoins.innerHTML = '<span class="coin-ico">💰</span> ' + Math.floor(state.coins);
+  el.shopCoins.innerHTML = '<span class="coin-ico">💰</span> ' + fmtShort(state.coins);
   for (const id in UPGRADES) {
     const u = UPGRADES[id], lvl = state.upgrades[id];
     if (!el.shopItems[id]) {
@@ -1265,7 +1291,7 @@ function refreshShop() {
       it.btn.classList.add('max');
     } else {
       const c = costOf(u, lvl);
-      it.btn.textContent = 'Купить — ' + c + ' 💰';
+      it.btn.textContent = 'Купить — ' + fmtShort(c) + ' 💰';
       it.btn.disabled = state.coins < c;
       it.btn.classList.remove('max');
     }
@@ -1409,6 +1435,7 @@ function tick(ts) {
 // ---------- Реклама AdsGram ----------
 let adsController = null;
 let adsLoading = false;
+let adBusy = false;
 let adsLoadWaiters = [];
 let adFailStreak = 0; // подряд неудачных показов рекламы — для «пощады» Восьмой жизни
 
@@ -1482,7 +1509,35 @@ function tellUser(msg) {
   try { alert(msg); } catch (e2) { console.warn('[pizza-cat] ' + msg); }
 }
 
-function watchAd(onReward, onFail) {
+function adToast(msg) {
+  let t = document.getElementById('ad-toast');
+  if (!t) { t = document.createElement('div'); t.id = 'ad-toast'; document.body.appendChild(t); }
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(adToast._tm);
+  adToast._tm = setTimeout(() => t.classList.remove('show'), 1800);
+}
+function adLockUI(btn) {
+  document.querySelectorAll('.reward-btn').forEach(b => {
+    if (b === btn) {
+      if (!b.dataset.adLabel) b.dataset.adLabel = b.innerHTML;
+      b.classList.add('ad-loading');
+      b.innerHTML = '⏳ Загружаю ролик…';
+    } else {
+      b.classList.add('ad-lock');
+    }
+  });
+}
+function adUnlockUI() {
+  document.querySelectorAll('.reward-btn').forEach(b => {
+    b.classList.remove('ad-loading', 'ad-lock');
+    if (b.dataset.adLabel) { b.innerHTML = b.dataset.adLabel; delete b.dataset.adLabel; }
+  });
+}
+function watchAd(onReward, onFail, btn) {
+  if (adBusy) { adToast('Уже загружаю 🙂'); return; }
+  adBusy = true;
+  adLockUI(btn);
   if (el.adsNote) el.adsNote.textContent = 'Запускаю рекламу…';
   ensureAds().then(ctrl => {
     let settled = false;
@@ -1490,6 +1545,8 @@ function watchAd(onReward, onFail) {
       if (settled) return;
       settled = true;
       clearTimeout(watchdog);
+      adBusy = false;
+      adUnlockUI();
       if (rewarded) {
         adsController = ctrl; // рабочий контроллер оставляем на следующие показы
         adFailStreak = 0;
@@ -1503,9 +1560,7 @@ function watchAd(onReward, onFail) {
         tellUser(msg);
       }
     };
-    // Часовой охраняет только ЗАГРУЗКУ ролика. Как только SDK показал первый
-    // кадр (onStart) — таймер снимается: дальше ролик может идти сколько угодно.
-    const watchdog = setTimeout(() => finish(false, 'нет ответа за 12 сек — вероятно, нет доступной рекламы'), 12000);
+    const watchdog = setTimeout(() => finish(false, 'нет ответа за 25 сек — вероятно, нет доступной рекламы'), 25000);
     try {
       if (typeof ctrl.addEventListener === 'function') {
         ctrl.addEventListener('onStart', () => clearTimeout(watchdog));
@@ -1516,6 +1571,8 @@ function watchAd(onReward, onFail) {
       err => finish(false, err)
     );
   }).catch(err => {
+    adBusy = false;
+    adUnlockUI();
     console.warn('[pizza-cat] Реклама недоступна:', err);
     adFailStreak++;
     if (onFail) onFail(err);
@@ -1570,7 +1627,7 @@ bind(el.btnOfflineTake, 'click', () => {
   if (n > 0) { addCoins(n); saveState(); showBanner('🌀 +' + n + ' 💰 от мыши-бухгалтера'); }
   updateMenuButtons(); updateUI();
 });
-bind(el.btnOfflineX3, 'click', () => watchAd(() => {
+bind(el.btnOfflineX3, 'click', () => watchAd(el.btnOfflineX3, () => {
   const n = pendingOffline * 2;
   pendingOffline = 0;
   hideOffline();
@@ -1584,7 +1641,7 @@ bind(el.btnGoldTake, 'click', () => {
   if (r > 0) { addCoins(r); saveState(); showBanner('🍕 +' + r + ' 💰 от золотой пиццы!'); }
   updateUI();
 });
-bind(el.btnGoldX2, 'click', () => watchAd(() => {
+bind(el.btnGoldX2, 'click', () => watchAd(el.btnGoldX2, () => {
   const r = game.goldReward * 2;
   game.goldReward = 0;
   closeGold();
@@ -1592,7 +1649,7 @@ bind(el.btnGoldX2, 'click', () => watchAd(() => {
   updateUI();
 }));
 bind(el.adsOverlay, 'click', e => { if (e.target === el.adsOverlay) closeAds(); });
-bind(el.btnAdX2, 'click', () => watchAd(() => {
+bind(el.btnAdX2, 'click', () => watchAd(el.btnAdX2, () => {
   game.x2Next = true;
   state.stat.x2++;
   saveState();
@@ -1600,7 +1657,7 @@ bind(el.btnAdX2, 'click', () => watchAd(() => {
   closeAds();
   showBanner('📺 ×2 активно: следующая отбита волна даст двойные монеты!' + achLines(newAch));
 }));
-bind(el.btnAdBoost, 'click', () => watchAd(() => {
+bind(el.btnAdBoost, 'click', () => watchAd(el.btnAdBoost, () => {
   state.boostUntil = Date.now() + 60 * 60 * 1000;
   saveState();
   closeAds();
@@ -1618,7 +1675,7 @@ function doRevive(free) {
     : '❤️ Восьмая жизнь! Старт с волны ') + wave + achLines(newAch));
 }
 bind(el.btnShareResult, 'click', openShare);
-bind(el.btnRevive, 'click', () => watchAd(() => doRevive(false), () => {
+bind(el.btnRevive, 'click', () => watchAd(el.btnRevive, () => doRevive(false), () => {
   if (adFailStreak >= 2) {
     adFailStreak = 0;
     doRevive(true);
