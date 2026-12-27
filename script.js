@@ -10,13 +10,11 @@ const CONFIG = {
   maxSlices: 8, regenWaves: 3, critMult: 2,
   ninjaFromWave: 5, ninjaChance: 0.3,
   bossEvery: 10,
-  goldMin: 60, goldMax: 120, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 1,5–2,5 мин чистого боя, пробегает 8 с, награда ×3
+  goldMin: 40, goldMax: 80, goldSpeed: 8, goldMult: 3, // золотая пицца: раз в 40–80 с чистого боя, пробегает 8 с, награда ×3
   guestWalkTime: 16, // Гость дня: фиксированное время пути (сек), не зависит от волны
   offlineCap: 3600, // оффлайн-доход мыши копится максимум 1 час
   guestHpBase: 140, guestHpPerWave: 12, // Гость дня: HP = сила тапа × (140 + 12 × рекорд волн)
   guestReward: 12, // сундук за Гостя: (10 + 5 × рекорд волн) × 12 монет
-  rewardBoostFromWave: 30, rewardBoostPow: 1.1, // вариант B: после 30-й волны награда растёт ×1,1 за волну
-  finaleSlow: 1.2, finaleLock: 2.0, // кинематографичный финал: slow-mo дожёвывания 1,2 с, замок ввода 2 с
 };
 
 // ---------- Реклама (AdsGram) ----------
@@ -87,11 +85,6 @@ const UPGRADES = {
 };
 
 function tapBase(lvl) { return Math.round((1 + lvl) * Math.pow(1.06, lvl) * 10) / 10; }
-// Вариант B: после rewardBoostFromWave награда за волну растёт экспоненциально, догоняя цены апгрейдов
-function waveRewardMult(w) {
-  if (!CONFIG.rewardBoostFromWave || w <= CONFIG.rewardBoostFromWave) return 1;
-  return Math.pow(CONFIG.rewardBoostPow, w - CONFIG.rewardBoostFromWave);
-}
 function costOf(u, lvl) {
   if (u.prices) return u.prices[Math.min(lvl, u.prices.length - 1)];
   return Math.round(u.baseCost * Math.pow(u.mult, lvl));
@@ -296,7 +289,6 @@ const game = {
   reviveUsed: false,   // «Восьмая жизнь»: одно возрождение за забег
   guestPending: false, // Гость дня ждёт своего спавна в этом забеге
   goldTimer: 0, goldEl: null, goldT: 0, goldX: 0, goldY: 0, goldDir: 1, goldReward: 0,
-  finaleT: 0, inputLockUntil: 0, // кинематографичный финал: таймер slow-mo и замок ввода
 };
 
 // ---------- Гость дня ----------
@@ -703,8 +695,9 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes floatUp{from{transform:translate(-50%,0);opacity:1}to{transform:translate(-50%,-60px);opacity:0}}
 @keyframes critPop{0%{transform:translate(-50%,0) scale(1.5);opacity:1}30%{transform:translate(-50%,-10px) scale(1.2)}100%{transform:translate(-50%,-70px) scale(1);opacity:0}}
 #share-overlay{position:fixed;inset:0;background:rgba(43,26,8,.72);display:flex;align-items:center;justify-content:center;z-index:20}
-#shop-overlay,#codex-overlay,#ads-overlay,#pause-overlay,#offline-overlay,#gold-overlay{position:fixed;inset:0;background:rgba(43,26,8,.72);display:flex;align-items:center;justify-content:center;z-index:20}
+#shop-overlay,#codex-overlay,#ads-overlay,#pause-overlay,#offline-overlay,#gold-overlay,#meow-reset-overlay{position:fixed;inset:0;background:rgba(43,26,8,.72);display:flex;align-items:center;justify-content:center;z-index:20}
 #gold-pizza{position:absolute;z-index:6;font-size:44px;cursor:pointer;filter:drop-shadow(0 0 8px #ffd54f) drop-shadow(0 0 20px rgba(255,193,7,.8));}
+#meow-reset-overlay{z-index:30}
 #shop-panel,#ads-panel,#pause-panel{background:#fff3e0;border:3px solid #5d2e0c;border-radius:18px;padding:22px;max-width:420px;width:92%;max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.45);text-align:center}
 #pause-panel{max-width:320px;width:80%}
 #shop-panel h2{display:inline-block;background:linear-gradient(180deg,#8a5a2e,#6b3f1a);color:#ffe9c9;font-size:20px;padding:6px 24px;border-radius:12px;border:2px solid #5d2e0c;box-shadow:0 3px 0 #3d2410;margin-bottom:10px}
@@ -724,6 +717,13 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .buy-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #8e3b1a}
 .buy-btn:disabled{background:rgba(200,180,150,.55);color:#7a5230;box-shadow:none;cursor:default}
 .buy-btn.max{background:#f59f00;color:#5b3a1e;box-shadow:0 3px 0 #c07f00}
+.btn-row{display:flex;gap:8px;margin-top:2px}
+.btn-row .buy-btn,.btn-row .reset-btn{flex:1}
+.reset-btn{background:#f39c12;color:#5b3a1e;border:2px solid #5d2e0c;border-radius:12px;padding:8px 16px;font-weight:bold;cursor:pointer;box-shadow:0 3px 0 #b06f0a;transition:transform .05s}
+.reset-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #b06f0a}
+.reset-btn:disabled{background:rgba(200,180,150,.55);color:#7a5230;box-shadow:none;cursor:default}
+.reset-btn:not(:disabled):hover{filter:brightness(1.08)}
+.confirm-yes{width:100%;margin-bottom:14px;font-size:16px;padding:12px 16px}
 #ads-panel h2,#pause-panel h2{display:inline-block;background:linear-gradient(180deg,#8a5a2e,#6b3f1a);color:#ffe9c9;font-size:20px;padding:6px 24px;border-radius:12px;border:2px solid #5d2e0c;box-shadow:0 3px 0 #3d2410;margin-bottom:10px}
 .ads-note{color:#7a5230;font-size:14px;margin-bottom:14px;line-height:1.5}
 .reward-btn{background:#34c759;color:#fff;border:none;border-radius:10px;padding:10px 16px;font-weight:bold;cursor:pointer;width:100%;margin-bottom:10px;font-size:16px;box-shadow:0 3px 0 #2a9d4c;transition:transform .05s}
@@ -732,8 +732,6 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 #btn-revive{background:#34c759;box-shadow:0 4px 0 #2a9d4c;margin-top:14px}
 #btn-revive:active{box-shadow:0 1px 0 #2a9d4c}
 #btn-resume{margin-top:12px}
-@keyframes btnReveal{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-.finale-btns{animation:btnReveal .5s ease .8s both}
 .result-text{color:#7a5230;font-size:18px;line-height:1.6;margin-bottom:10px}
 .new-record{color:#e8590c;font-weight:bold;font-size:20px;margin-bottom:20px}
 
@@ -1174,7 +1172,6 @@ function spawnGold() {
   game.goldT = 0;
   bind(game.goldEl, 'pointerdown', function (e) {
     if (e && e.preventDefault) e.preventDefault();
-    if (finaleLocked() || game.catState !== 'walking') return;
     goldenCaught();
   });
 }
@@ -1192,7 +1189,7 @@ function goldenCaught() {
   if (!game.goldEl) return;
   try { game.goldEl.remove(); } catch (e) {}
   game.goldEl = null;
-  game.goldReward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * CONFIG.goldMult * waveRewardMult(game.wave));
+  game.goldReward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * CONFIG.goldMult);
   el.goldText.textContent = 'Ты поймал золотую пиццу — она блестит и пахнет двойным сыром! Внутри ' + game.goldReward + ' 💰!';
   el.btnGoldTake.textContent = 'Забрать ' + game.goldReward + ' 💰';
   el.btnGoldX2.textContent = '📺 Забрать ×2 (' + (game.goldReward * 2) + ' 💰)';
@@ -1276,7 +1273,7 @@ function waveCleared() {
   let reward = 0;
   for (const c of game.cats) {
     const def = CAT_TYPES[c.type];
-    reward += Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult() * c.rewardMult * waveRewardMult(game.wave));
+    reward += Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult() * c.rewardMult);
   }
   const doubled = game.x2Next;
   if (doubled) { reward *= 2; game.x2Next = false; }
@@ -1340,23 +1337,10 @@ function catBites(c) {
   el.pizza.classList.remove('shake');
   void el.pizza.offsetWidth;
   el.pizza.classList.add('shake');
-  if (game.slices <= 0) { startFinale(); return; }
+  if (game.slices <= 0) { endRun(); return; }
   game.catState = 'retreating';
   game.retreatTimer = 1.5;
   MEOW.play('sad');
-}
-
-function finaleLocked() { return Date.now() < (game.inputLockUntil || 0); }
-function startFinale() {
-  // Кинематографичный финал: время замедляется в 4 раза, ввод мёртв до полной активации кнопок
-  game.catState = 'finale';
-  game.finaleT = CONFIG.finaleSlow;
-  game.inputLockUntil = Date.now() + Math.round(CONFIG.finaleLock * 1000);
-  if (el.pizza) {
-    el.pizza.classList.remove('shake');
-    void el.pizza.offsetWidth;
-    el.pizza.classList.add('shake');
-  }
 }
 
 function endRun() {
@@ -1383,12 +1367,6 @@ function endRun() {
   else el.resultText.textContent += '\nВернуться в забег больше нельзя — продолжение только из меню.';
   if (isNew) el.resultNew.textContent = '🎉 Новый рекорд: ' + reached + '!';
   updateMenuButtons();
-  // Кнопки проявляются за 0,5 с с задержкой 0,8 с: активны ровно на 2-й секунде финала
-  for (const b of [el.btnShareResult, el.btnRevive, el.btnMenu]) {
-    b.classList.remove('finale-btns');
-    void b.offsetWidth;
-    b.classList.add('finale-btns');
-  }
   showScreen('result');
 }
 
@@ -1412,7 +1390,6 @@ function startRun(startWave) {
   game.paused = false;
   game.x2Next = false;
   game.reviveUsed = false;
-  game.inputLockUntil = 0;
   dailyCheck();
   game.guestPending = !state.dailyDone && state.dailyBossHp > 0;
   if (game.goldEl) { try { game.goldEl.remove(); } catch (e) {} game.goldEl = null; }
@@ -1474,10 +1451,18 @@ function refreshShop() {
       const nm = h('div', 'name', head);
       const badge = h('span', 'lvl-badge', head);
       const ds = h('div', 'desc', item);
-      const b = h('button', 'buy-btn', item);
+      const row = (id === 'meow') ? h('div', 'btn-row', item) : null;
+      const b = h('button', 'buy-btn', row || item);
       bind(b, 'click', () => buy(id));
       el.shopItems[id] = { btn: b, name: nm, desc: ds, badge: badge };
+      if (id === 'meow') {
+        const r = h('button', 'reset-btn', row);
+        r.textContent = '🔄 Сброс';
+        bind(r, 'click', openMeowReset);
+        el.meowReset = r;
+      }
     }
+    if (id === 'meow' && el.meowReset) el.meowReset.disabled = state.upgrades.meow < 1;
     const it = el.shopItems[id];
     const maxed = lvl >= u.max;
     it.name.textContent = u.name;
@@ -1533,6 +1518,41 @@ function buy(id) {
   const newAch = checkAchievements();
   if (newAch.length && el.shopNote) {
     el.shopNote.textContent = '🏆 Открыто: ' + newAch.map(a => a.name).join(', ');
+    el.shopNote.classList.remove('hidden');
+    if (shopNoteTimer) clearTimeout(shopNoteTimer);
+    shopNoteTimer = setTimeout(() => el.shopNote.classList.add('hidden'), 4000);
+  }
+  refreshShop();
+  updateUI();
+}
+
+// ---------- Сброс Мяу-зова (подтверждение) ----------
+function buildMeowResetOverlay() {
+  if (el.meowResetOverlay) return;
+  const ov = h('div', 'hidden', document.body); ov.id = 'meow-reset-overlay'; el.meowResetOverlay = ov;
+  const panel = h('div', null, ov); panel.id = 'ads-panel';
+  h('h2', null, panel).textContent = '🐾 Сброс Мяу-зова';
+  const note = h('div', 'ads-note', panel);
+  note.textContent = 'Вы уверены, что сбросите этот навык до нулевого уровня? Потраченные монеты не вернутся, и снова будет один кот в волне.';
+  const by = h('button', 'buy-btn confirm-yes', panel); by.textContent = 'Да, сбросить';
+  const bn = h('button', 'big-btn', panel); bn.textContent = 'Отмена';
+  bind(by, 'click', doMeowReset);
+  bind(bn, 'click', closeMeowReset);
+  bind(ov, 'click', e => { if (e.target === ov) closeMeowReset(); });
+}
+function openMeowReset() {
+  if (state.upgrades.meow < 1) return;
+  buildMeowResetOverlay();
+  el.meowResetOverlay.classList.remove('hidden');
+}
+function closeMeowReset() { if (el.meowResetOverlay) el.meowResetOverlay.classList.add('hidden'); }
+function doMeowReset() {
+  state.upgrades.meow = 0; // без возврата монет
+  saveState();
+  SFX.buy();
+  closeMeowReset();
+  if (el.shopNote) {
+    el.shopNote.textContent = '🐾 Мяу-зов сброшен: снова один кот в волне.';
     el.shopNote.classList.remove('hidden');
     if (shopNoteTimer) clearTimeout(shopNoteTimer);
     shopNoteTimer = setTimeout(() => el.shopNote.classList.add('hidden'), 4000);
@@ -1660,13 +1680,6 @@ function tick(ts) {
     game.respawnTimer -= dt;
     for (const c of game.cats) { if (c.el) c.el.style.opacity = String(Math.max(0, game.respawnTimer / 1.2)); }
     if (game.respawnTimer <= 0) { game.wave++; spawnPack(); }
-  } else if (game.catState === 'finale') {
-    // Кинематографичный финал: коты дожёвывают в slow-mo (в 4 раза медленнее), потом экран результата
-    game.finaleT -= dt;
-    const slow = dt * 0.25;
-    for (const c of game.cats) { if (c.el) c.el.style.opacity = String(Math.max(0, game.finaleT / CONFIG.finaleSlow)); }
-    if (game.goldEl) moveGold(slow); // пролетающая пицца тоже замирает в slow-mo
-    if (game.finaleT <= 0) endRun();
   }
   updateUI();
 }
@@ -1851,7 +1864,7 @@ buildUI();
 
 bind(el.btnPlay, 'click', () => startRun(1));
 bind(el.btnFastMenu, 'click', () => startRun(fastStartWave()));
-bind(el.btnMenu, 'click', () => { if (finaleLocked()) return; showScreen('menu'); updateMenuButtons(); });
+bind(el.btnMenu, 'click', () => { showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
 bind(el.btnShare, 'click', openShare);
 bind(el.btnAd, 'click', openAds);
@@ -1913,13 +1926,13 @@ function doRevive(free) {
     ? '❤️ Пощада: реклама не отвечает — Восьмая жизнь бесплатно! Старт с волны '
     : '❤️ Восьмая жизнь! Старт с волны ') + wave + achLines(newAch));
 }
-bind(el.btnShareResult, 'click', () => { if (finaleLocked()) return; openShare(); });
-bind(el.btnRevive, 'click', () => { if (finaleLocked()) return; watchAd(el.btnRevive, () => doRevive(false), () => {
+bind(el.btnShareResult, 'click', openShare);
+bind(el.btnRevive, 'click', () => watchAd(el.btnRevive, () => doRevive(false), () => {
   if (adFailStreak >= 2) {
     adFailStreak = 0;
     doRevive(true);
   }
-}); });
+}));
 
 // ---------- Поделиться результатом ----------
 const GAME_URL = 'https://t.me/Savepizzabot/savepizza';
