@@ -67,7 +67,7 @@ const UPGRADES = {
   crit: {
     name: '✨ Тапок правосудия', baseCost: 100, mult: 1.55, max: 8,
     effect: lvl => lvl >= 8
-      ? 'Шанс крита: 42% — максимум. Крит бьёт вдвое сильнее.'
+      ? state.tapBranch === 'heavy' ? 'Шанс крита: 32% — максимум (кап Тяжёлой лапы). Крит бьёт втрое сильнее.' : 'Шанс крита: 42% — максимум. Крит бьёт вдвое сильнее.'
       : 'Иногда удар выходит вдвое сильнее. Шанс: ' + (10 + lvl * 4) + '% → ' + (14 + lvl * 4) + '%'
   },
   vacuum: {
@@ -273,7 +273,7 @@ const catagonInterval = () => state.upgrades.catagon ? 1 / Math.pow(2, state.upg
 const salmonMult = () => 1 + 0.1 * state.upgrades.salmon;
 // Вариант B: множитель наград после 30-й волны — ×1,1 за волну
 const rewardBoost = w => w > CONFIG.rewardBoostFromWave ? Math.pow(CONFIG.rewardBoostPow, w - CONFIG.rewardBoostFromWave) : 1;
-const critChance = () => Math.min(state.tapBranch === 'heavy' ? 0.5 : 0.42, 0.1 + 0.04 * state.upgrades.crit);
+const critChance = () => Math.min(state.tapBranch === 'heavy' ? 0.32 : 0.42, 0.1 + 0.04 * state.upgrades.crit);
 const critMultNow = () => state.tapBranch === 'heavy' ? 3 : CONFIG.critMult;
 const boostActive = () => state.boostUntil > Date.now();
 const incomeRate = () => state.upgrades.vacuum * (boostActive() ? 2 : 1);
@@ -1264,7 +1264,7 @@ function onTap(c, e) {
     if (c.hp <= 0) onCatDown(c);
   };
   strike(false);
-  if (state.tapBranch === 'quick' && c.hp > 0 && Math.random() < 0.2) strike(true);
+  if (state.tapBranch === 'quick' && c.hp > 0 && Math.random() < 0.4) strike(true);
   updateUI();
 }
 
@@ -1502,7 +1502,7 @@ function refreshShop() {
       el.branchCard.innerHTML = '';
       const bn = h('div', 'name', el.branchCard); bn.textContent = '⚔️ Выбери стиль боя — навсегда!';
       const bd = h('div', 'desc', el.branchCard);
-      bd.innerHTML = 'Пушистобой дорос до 10 уровня — время выбрать судьбу лапы:<br>💨 <b>Быстрые лапы</b> — 20% шанс второго удара тем же уроном.<br>💥 <b>Тяжёлая лапа</b> — крит до 50% и ×3 вместо ×2.';
+      bd.innerHTML = 'Пушистобой дорос до 10 уровня — время выбрать судьбу лапы:<br>💨 <b>Быстрые лапы</b> — 40% шанс второго удара тем же уроном (он тоже критует).<br>💥 <b>Тяжёлая лапа</b> — крит до 32% и ×3 вместо ×2.';
       const wrap = h('div', 'branch-wrap', el.branchCard);
       const bq = h('button', 'buy-btn', wrap); bq.textContent = '💨 Быстрые лапы';
       const bh = h('button', 'buy-btn', wrap); bh.textContent = '💥 Тяжёлая лапа';
@@ -1514,7 +1514,7 @@ function refreshShop() {
       const bn2 = h('div', 'name', el.branchCard);
       bn2.textContent = '⚔️ Стиль боя: ' + (state.tapBranch === 'quick' ? '💨 Быстрые лапы' : '💥 Тяжёлая лапа');
       const bd2 = h('div', 'desc', el.branchCard);
-      bd2.textContent = state.tapBranch === 'quick' ? 'Каждый пятый тап бьёт дважды.' : 'Криты жирнее: шанс до 50%, урон ×3.';
+      bd2.textContent = state.tapBranch === 'quick' ? 'Два из пяти тапов бьют дважды, второй удар критует.' : 'Криты жирнее: шанс до 32%, урон ×3.';
     } else {
       el.branchCard.classList.add('hidden');
     }
