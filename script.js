@@ -15,6 +15,8 @@ const CONFIG = {
   offlineCap: 3600, // оффлайн-доход мыши копится максимум 1 час
   guestHpBase: 140, guestHpPerWave: 12, // Гость дня: HP = сила тапа × (140 + 12 × рекорд волн)
   guestReward: 12, // сундук за Гостя: (10 + 5 × рекорд волн) × 12 монет
+  rewardBoostFromWave: 30, rewardBoostPow: 1.1, // вариант B: после 30-й волны награды растут ×1,1 за волну
+  finaleSlow: 1.2, finaleLock: 2.0, // финал: 1,2 с slow-mo, кнопки результата активны через 2 с от съедения
 };
 
 // ---------- Реклама (AdsGram) ----------
@@ -269,6 +271,8 @@ const tapDamage  = () => tapBase(state.upgrades.tap) * (1 + 0.15 * state.upgrade
 const knockNow   = () => CONFIG.knockback * Math.pow(0.97, game.wave);
 const catagonInterval = () => state.upgrades.catagon ? 1 / Math.pow(2, state.upgrades.catagon - 1) : 0;
 const salmonMult = () => 1 + 0.1 * state.upgrades.salmon;
+// Вариант B: множитель наград после 30-й волны — ×1,1 за волну
+const rewardBoost = w => w > CONFIG.rewardBoostFromWave ? Math.pow(CONFIG.rewardBoostPow, w - CONFIG.rewardBoostFromWave) : 1;
 const critChance = () => Math.min(state.tapBranch === 'heavy' ? 0.5 : 0.42, 0.1 + 0.04 * state.upgrades.crit);
 const critMultNow = () => state.tapBranch === 'heavy' ? 3 : CONFIG.critMult;
 const boostActive = () => state.boostUntil > Date.now();
@@ -289,6 +293,7 @@ const game = {
   reviveUsed: false,   // «Восьмая жизнь»: одно возрождение за забег
   guestPending: false, // Гость дня ждёт своего спавна в этом забеге
   goldTimer: 0, goldEl: null, goldT: 0, goldX: 0, goldY: 0, goldDir: 1, goldReward: 0,
+  finaleT: 0, finaleLockUntil: 0, // кинематографичный финал: slow-mo + замок ввода результата
 };
 
 // ---------- Гость дня ----------
@@ -1170,6 +1175,7 @@ function spawnGold() {
   game.goldX = game.goldDir === 1 ? -10 : 110;
   game.goldY = 12 + Math.random() * 45;
   game.goldT = 0;
+  adToast('✨ Золотая пицца!');
   bind(game.goldEl, 'pointerdown', function (e) {
     if (e && e.preventDefault) e.preventDefault();
     goldenCaught();
@@ -1189,7 +1195,7 @@ function goldenCaught() {
   if (!game.goldEl) return;
   try { game.goldEl.remove(); } catch (e) {}
   game.goldEl = null;
-  game.goldReward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * CONFIG.goldMult);
+  game.goldReward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * CONFIG.goldMult * rewardBoost(game.wave));
   el.goldText.textContent = 'Ты поймал золотую пиццу — она блестит и пахнет двойным сыром! Внутри ' + game.goldReward + ' 💰!';
   el.btnGoldTake.textContent = 'Забрать ' + game.goldReward + ' 💰';
   el.btnGoldX2.textContent = '📺 Забрать ×2 (' + (game.goldReward * 2) + ' 💰)';
@@ -1273,7 +1279,7 @@ function waveCleared() {
   let reward = 0;
   for (const c of game.cats) {
     const def = CAT_TYPES[c.type];
-    reward += Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult() * c.rewardMult);
+    reward += Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * def.reward * salmonMult() * c.rewardMult * rewardBoost(game.wave));
   }
   const doubled = game.x2Next;
   if (doubled) { reward *= 2; game.x2Next = false; }
@@ -1301,7 +1307,7 @@ function waveCleared() {
   if (seen.guest && !state.dailyDone) {
     state.dailyDone = 1;
     state.stat.dailyBoss = (state.stat.dailyBoss || 0) + 1;
-    const chest = Math.round((10 + 5 * Math.max(1, state.bestWave)) * CONFIG.guestReward);
+    const chest = Math.round((10 + 5 * Math.max(1, state.bestWave)) * CONFIG.guestReward * rewardBoost(Math.max(1, state.bestWave)));
     addCoins(chest);
     const desert = TOPPINGS_UNIQUE.filter(t => state.toppings.uniq.indexOf(t) < 0)[0];
     if (desert) state.toppings.uniq.push(desert);
@@ -1337,11 +1343,19 @@ function catBites(c) {
   el.pizza.classList.remove('shake');
   void el.pizza.offsetWidth;
   el.pizza.classList.add('shake');
-  if (game.slices <= 0) { endRun(); return; }
+  if (game.slices <= 0) { startFinale(); return; }
   game.catState = 'retreating';
   game.retreatTimer = 1.5;
   MEOW.play('sad');
 }
+
+function startFinale() {
+  // Последний кусок съеден: slow-mo, затем экран результата; кнопки активны через finaleLock секунд от съедения
+  game.catState = 'finale';
+  game.finaleT = 0;
+  game.finaleLockUntil = performance.now() + CONFIG.finaleLock * 1000;
+}
+function resultLocked() { return performance.now() < game.finaleLockUntil; }
 
 function endRun() {
   game.running = false;
@@ -1390,6 +1404,7 @@ function startRun(startWave) {
   game.paused = false;
   game.x2Next = false;
   game.reviveUsed = false;
+  game.finaleLockUntil = 0;
   dailyCheck();
   game.guestPending = !state.dailyDone && state.dailyBossHp > 0;
   if (game.goldEl) { try { game.goldEl.remove(); } catch (e) {} game.goldEl = null; }
@@ -1676,6 +1691,16 @@ function tick(ts) {
     const p = Math.max(0, game.retreatTimer / 1.5);
     for (const c of game.cats) { c.progress = p; placeCat(c); }
     if (game.retreatTimer <= 0) { game.wave++; spawnPack(); }
+  } else if (game.catState === 'finale') {
+    const sd = dt / 4; // slow-mo: всё живое движется в 4 раза медленнее
+    game.finaleT += dt;
+    moveGold(sd);
+    for (const c of game.cats) {
+      if (c.hp <= 0) continue;
+      c.progress = Math.min(1, c.progress + sd / c.walkTime);
+      placeCat(c);
+    }
+    if (game.finaleT >= CONFIG.finaleSlow) endRun();
   } else if (game.catState === 'dying') {
     game.respawnTimer -= dt;
     for (const c of game.cats) { if (c.el) c.el.style.opacity = String(Math.max(0, game.respawnTimer / 1.2)); }
@@ -1864,7 +1889,7 @@ buildUI();
 
 bind(el.btnPlay, 'click', () => startRun(1));
 bind(el.btnFastMenu, 'click', () => startRun(fastStartWave()));
-bind(el.btnMenu, 'click', () => { showScreen('menu'); updateMenuButtons(); });
+bind(el.btnMenu, 'click', () => { if (resultLocked()) return; showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
 bind(el.btnShare, 'click', openShare);
 bind(el.btnAd, 'click', openAds);
@@ -1926,13 +1951,13 @@ function doRevive(free) {
     ? '❤️ Пощада: реклама не отвечает — Восьмая жизнь бесплатно! Старт с волны '
     : '❤️ Восьмая жизнь! Старт с волны ') + wave + achLines(newAch));
 }
-bind(el.btnShareResult, 'click', openShare);
-bind(el.btnRevive, 'click', () => watchAd(el.btnRevive, () => doRevive(false), () => {
+bind(el.btnShareResult, 'click', () => { if (resultLocked()) return; openShare(); });
+bind(el.btnRevive, 'click', () => { if (resultLocked()) return; watchAd(el.btnRevive, () => doRevive(false), () => {
   if (adFailStreak >= 2) {
     adFailStreak = 0;
     doRevive(true);
   }
-}));
+}); });
 
 // ---------- Поделиться результатом ----------
 const GAME_URL = 'https://t.me/Savepizzabot/savepizza';
