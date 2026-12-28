@@ -14,7 +14,7 @@ const CONFIG = {
   guestWalkTime: 16, // Гость дня: фиксированное время пути (сек), не зависит от волны
   offlineCap: 3600, // оффлайн-доход мыши копится максимум 1 час
   guestHpBase: 140, guestHpPerWave: 12, // Гость дня: HP = сила тапа × (140 + 12 × рекорд волн)
-  guestReward: 12, // сундук за Гостя: (10 + 5 × рекорд волн) × 12 монет
+  guestReward: 15, // сундук за Гостя: (10 + 5 × рекорд волн) × 15 монет; с первого захода ×1,5
   rewardBoostFromWave: 30, rewardBoostPow: 1.1, // вариант B: после 30-й волны награды растут ×1,1 за волну
   rewardBoost2FromWave: 60, rewardBoost2Pow: 1.15, // ступень 2: после 60-й волны награда дополнительно растёт ×1,15 за волну
   oilIntervals: [180, 120, 90], // ветка пиццы: интервал возврата куска (сек боя) по уровням Масла
@@ -36,7 +36,7 @@ const CAT_TYPES = {
   boss:   { name: 'Кот-босс',   emoji: '🐯', hp: 4,   speed: 1.4, reward: 3,   size: 84,
             desc: 'Толстый, медленный и очень злой. Приходит каждая 10-я волна. Награда втрое жирнее.' },
   guest:  { name: 'Гость дня',  emoji: '😼', hp: 1,   speed: 2,   reward: 0,   size: 105,
-            desc: 'Ежедневный толстяк с короной. Не убил за забег — он уйдёт и вернётся в следующем забеге этого же дня с оставшимся здоровьем. За победу: сундук монет и десертный топпинг.' },
+            desc: 'Ежедневный толстяк с короной. Не добил за забег — уйдёт и вернётся с оставшимся здоровьем. Победа в том же забеге, где он пришёл: сундук ×1,5. За любую победу: сундук и десертный топпинг.' },
 };
 
 // ---------- Топпинги (визуальная мета-прогрессия) ----------
@@ -262,6 +262,7 @@ function loadState() {
     dailyBossDate: typeof s.dailyBossDate === 'string' ? s.dailyBossDate : '',
     dailyBossMax: Math.max(0, Math.floor(num(s.dailyBossMax, 0))),
     dailyBossHp: Math.max(0, Math.floor(num(s.dailyBossHp, 0))),
+    dailyBossTries: Math.max(0, Math.floor(num(s.dailyBossTries, 0))), // попыток добить Гостя сегодня (для бонуса «с первого захода»)
     dailyDone: s.dailyDone ? 1 : 0,
     goldRest: Math.max(0, Math.floor(num(s.goldRest, 0))),
   };
@@ -358,6 +359,7 @@ function dailyCheck() {
     state.dailyBossMax = guestMaxHP();
     state.dailyBossHp = state.dailyBossMax;
     state.dailyDone = 0;
+    state.dailyBossTries = 0;
     saveState();
   }
   if (!state.dailyBossMax) { state.dailyBossMax = guestMaxHP(); state.dailyBossHp = state.dailyBossMax; }
@@ -1113,9 +1115,9 @@ function makeCat(type, def, w, rewardMult, spawnPoint) {
   c.hitCount = 0;
   c.dyingT = 0;
   if (type === 'guest') {
-    // Гость дня: живёт весь день — HP берём из сейва
-    c.maxHP = Math.max(1, Math.round(state.dailyBossHp || guestMaxHP()));
-    c.hp = c.maxHP;
+    // Гость дня: живёт весь день. maxHP — дневной максимум, hp — остаток из сейва: полоска честная
+    c.maxHP = Math.max(1, Math.round(state.dailyBossMax || guestMaxHP()));
+    c.hp = Math.max(1, Math.min(c.maxHP, Math.round(state.dailyBossHp || c.maxHP)));
   }
   const flip = spawnPoint.x > 50 ? 'scaleX(-1)' : '';
   const spKey = (type === 'boss' || type === 'guest') ? 'boss' : (type === 'ninja' ? 'ninja' : 'walk1');
@@ -1156,7 +1158,14 @@ function pickEscortType() {
   return 'normal';
 }
 
+function syncGuestHp() {
+  if (!state.dailyBossDate || state.dailyBossDate !== todayKey() || state.dailyDone || !game.cats) return;
+  for (const gc of game.cats) {
+    if (gc.type === 'guest' && gc.hp > 0) { state.dailyBossHp = Math.max(1, Math.round(gc.hp)); break; }
+  }
+}
 function clearPack() {
+  syncGuestHp(); // остаток HP Гостя сохраняем до того, как пакет покинет поле
   for (const c of game.cats) { try { c.el.remove(); } catch (e) {} }
   game.cats = [];
 }
@@ -1193,6 +1202,7 @@ function spawnPack() {
   for (let i = 0; i < types.length; i++) points.push(pool.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0] : SPAWNS[i % SPAWNS.length]);
   if (game.guestPending && game.wave >= 2 && primary !== 'boss') {
     game.guestPending = false;
+    game.guestSeenRun = true;
     types.unshift('guest');
     const gp = pool.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0] : (points[0] || SPAWNS[0]);
     points.unshift(gp);
@@ -1354,6 +1364,7 @@ function onTap(c, e) {
     const isCrit = Math.random() < critChance();
     const dmg = tapDamage() * (isCrit ? critMultNow() : 1);
     c.hp -= dmg;
+    if (c.type === 'guest') state.dailyBossHp = Math.max(1, Math.round(c.hp)); // урон по Гостю не теряется никогда
     const now = performance.now();
     if (!second && c.type !== 'guest' && now - game.lastKnock >= CONFIG.knockCooldown) {
       game.lastKnock = now;
@@ -1414,11 +1425,12 @@ function waveCleared() {
   if (seen.guest && !state.dailyDone) {
     state.dailyDone = 1;
     state.stat.dailyBoss = (state.stat.dailyBoss || 0) + 1;
-    const chest = Math.round((10 + 5 * Math.max(1, state.bestWave)) * CONFIG.guestReward * rewardBoost(Math.max(1, state.bestWave)));
+    const firstTry = (state.dailyBossTries || 0) === 0; // добил в том же забеге, где пришёл
+    const chest = Math.round((10 + 5 * Math.max(1, state.bestWave)) * CONFIG.guestReward * rewardBoost(Math.max(1, state.bestWave)) * (firstTry ? 1.5 : 1));
     addCoins(chest);
     const desert = TOPPINGS_UNIQUE.filter(t => state.toppings.uniq.indexOf(t) < 0)[0];
     if (desert) state.toppings.uniq.push(desert);
-    guestTxt = '\n🎁 Сундук гостя: +' + chest + ' 💰' + (desert ? ' · Десерт: ' + desert : '');
+    guestTxt = '\n🎁 Сундук гостя' + (firstTry ? ' — с первого захода! ×1,5' : '') + ': +' + chest + ' 💰' + (desert ? ' · Десерт: ' + desert : '');
     renderToppings();
   }
   saveState();
@@ -1499,6 +1511,8 @@ function endRun() {
   game.running = false;
   // поражение больше НЕ сбрасывает таймер золотой пиццы — он живёт между забегами
   for (const c of game.cats) { try { c.el.style.opacity = '0'; } catch (e) {} }
+  if (game.guestSeenRun && !state.dailyDone) state.dailyBossTries = (state.dailyBossTries || 0) + 1; // был Гость и не добит — попытка
+  game.guestSeenRun = false;
   const reached = game.wave;
   const isNew = reached > state.bestWave;
   if (isNew) {
@@ -1538,6 +1552,7 @@ function startRun(startWave) {
   game.wave = Math.max(1, Math.floor(startWave || 1));
   game.slices = CONFIG.maxSlices;
   game.coinFrac = 0;
+  game.guestSeenRun = false;
   game.oilUsed = 0; game.oilTimer = 0;
   game.trayUsed = 0; game.crustUsed = 0; game.crustT = 0;
   game.mutator = null;
@@ -1908,6 +1923,8 @@ let adsLoading = false;
 let adBusy = false;
 let adsLoadWaiters = [];
 let adFailStreak = 0; // подряд неудачных показов рекламы — для «пощады» Восьмой жизни
+let adCooldownUntil = 0; // после неудачи даём сети передышку, чтобы не долбить «ролик недоступен»
+let adsScriptAdded = false; // тег SDK вставляем осознанно, не дублируем
 
 function tryInitController() {
   if (adsController) return true;
@@ -1955,6 +1972,7 @@ function ensureAds() {
       reject(err);
       adsLoadWaiters = [];
     };
+    adsScriptAdded = true;
     document.head.appendChild(s);
   });
 }
@@ -2005,6 +2023,10 @@ function adUnlockUI() {
   });
 }
 function watchAd(btn, onReward, onFail) {
+  if (Date.now() < adCooldownUntil) {
+    adToast('Реклама отдыхает — попробуй через ' + Math.ceil((adCooldownUntil - Date.now()) / 1000) + ' с 🙂');
+    return;
+  }
   if (adBusy) { adToast('Уже загружаю 🙂'); return; }
   adBusy = true;
   adLockUI(btn);
@@ -2020,10 +2042,12 @@ function watchAd(btn, onReward, onFail) {
       if (rewarded) {
         adsController = ctrl; // рабочий контроллер оставляем на следующие показы
         adFailStreak = 0;
+        adCooldownUntil = 0;
         onReward();
       } else {
-        adsController = null; // сброс: следующий тап создаст контроллер заново
         adFailStreak++;
+        if (adFailStreak >= 3) { adsController = null; adsScriptAdded = false; } // только после 3 неудач подряд пересоздаём
+        adCooldownUntil = Date.now() + 8000; // передышка: повторный тап сейчас всё равно не даст ролик
         if (onFail) onFail(err);
         const msg = 'Ролик не показался (' + describeAdError(err) + '). Игра тут ни при чём — рекламный сервер не отдал ролик. Попробуй ещё раз через минуту.';
         if (el.adsNote) el.adsNote.textContent = msg;
@@ -2045,6 +2069,8 @@ function watchAd(btn, onReward, onFail) {
     adUnlockUI();
     console.warn('[pizza-cat] Реклама недоступна:', err);
     adFailStreak++;
+    if (adFailStreak >= 3) { adsController = null; adsScriptAdded = false; }
+    adCooldownUntil = Date.now() + 8000;
     if (onFail) onFail(err);
     const msg = 'Реклама сейчас не отвечает (' + describeAdError(err) + '). Подожди пару секунд и попробуй снова.';
     if (el.adsNote) el.adsNote.textContent = msg;
