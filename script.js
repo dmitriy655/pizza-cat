@@ -16,6 +16,7 @@ const CONFIG = {
   guestHpBase: 140, guestHpPerWave: 12, // Гость дня: HP = сила тапа × (140 + 12 × рекорд волн)
   guestReward: 12, // сундук за Гостя: (10 + 5 × рекорд волн) × 12 монет
   rewardBoostFromWave: 30, rewardBoostPow: 1.1, // вариант B: после 30-й волны награды растут ×1,1 за волну
+  branchSwitchMult: 2, // смена стиля боя стоит 2 стоимости следующего уровня Пушистобоя
   finaleSlow: 1.2, finaleLock: 2.0, // финал: 1,2 с slow-mo, кнопки результата активны через 2 с от съедения
 };
 
@@ -67,7 +68,7 @@ const UPGRADES = {
   crit: {
     name: '✨ Тапок правосудия', baseCost: 100, mult: 1.55, max: 8,
     effect: lvl => lvl >= 8
-      ? state.tapBranch === 'heavy' ? 'Шанс крита: 32% — максимум (кап Тяжёлой лапы). Крит бьёт втрое сильнее.' : 'Шанс крита: 42% — максимум. Крит бьёт вдвое сильнее.'
+      ? 'Шанс крита: 42% — максимум. Крит бьёт вдвое сильнее.'
       : 'Иногда удар выходит вдвое сильнее. Шанс: ' + (10 + lvl * 4) + '% → ' + (14 + lvl * 4) + '%'
   },
   vacuum: {
@@ -79,10 +80,10 @@ const UPGRADES = {
   meow: {
     name: '🐾 Мяу-зов', baseCost: 3500, prices: [3500, 12000], max: 2,
     effect: lvl => lvl === 0
-      ? 'Не куплен. После покупки: на поле выходят сразу ДВОЕ котов! Награда за каждого дополнительного — 75%.'
+      ? 'Не куплен. После покупки: на поле выходят сразу ДВОЕ котов! Награда за каждого дополнительного — 75%. Кнопка 🐾 в бою включает/выключает котов на поле.'
       : lvl === 1
-        ? 'Пара на поле! Следующий уровень: на волне сразу ТРОЕ котов (босс придёт с эскортом).'
-        : 'Тройка на поле! Босс идёт с эскортом из двух котов. Максимум мохнатых хлопот.'
+        ? 'Пара на поле! Следующий уровень: на волне сразу ТРОЕ котов (босс придёт с эскортом). Кнопка 🐾 в бою включает/выключает котов.'
+        : 'Тройка на поле! Босс идёт с эскортом из двух котов. Максимум мохнатых хлопот. Кнопка 🐾 в бою включает/выключает котов.'
   },
 };
 
@@ -113,6 +114,10 @@ const ACHIEVEMENTS = [
   { id: 'x2five',  icon: '📺', name: 'Двойная порция',      desc: 'Активировать ×2 за волну 5 раз',   check: () => state.stat.x2 >= 5 },
   { id: 'val1',    icon: '🌿', name: 'Первая доза',         desc: 'Купить Валерьянку',                check: () => state.upgrades.valerian >= 1 },
   { id: 'valmax',  icon: '🌿', name: 'Передоз',             desc: 'Валерьянка на максимум (4 ур.)',   check: () => state.upgrades.valerian >= 4 },
+  { id: 'gold10',  icon: '🍕', name: 'Золотой ловец',       desc: 'Поймать 10 золотых пицц',          check: () => state.stat.goldCaught >= 10 },
+  { id: 'branch1', icon: '⚔️', name: 'Смена амплуа',        desc: 'Сменить стиль боя за монеты',      check: () => state.stat.branchSwitches >= 1 },
+  { id: 'trio1',   icon: '🐱', name: 'Тройное угощение',    desc: 'Провести волну с тремя котами',    check: () => state.stat.wave3 >= 1 },
+  { id: 'offline1',icon: '🌙', name: 'Ночная смена',        desc: 'Забрать оффлайн-доход мыши',       check: () => state.stat.offlineTaken >= 1 },
   { id: 'drone',   icon: '🧹', name: 'Верхом на дружбе',    desc: 'Купить Пылесос «Дружба»',          check: () => state.upgrades.catagon >= 1 },
 ];
 
@@ -198,6 +203,10 @@ function loadState() {
       totalCoins: Math.max(0, Math.floor(num(st.totalCoins, 0))),
       revives: Math.max(0, Math.floor(num(st.revives, 0))),
       x2: Math.max(0, Math.floor(num(st.x2, 0))),
+      goldCaught: Math.max(0, Math.floor(num(st.goldCaught, 0))),
+      branchSwitches: Math.max(0, Math.floor(num(st.branchSwitches, 0))),
+      wave3: Math.max(0, Math.floor(num(st.wave3, 0))),
+      offlineTaken: Math.max(0, Math.floor(num(st.offlineTaken, 0))),
       dailyBoss: Math.max(0, Math.floor(num(st.dailyBoss, 0))),
     },
     achievements: achievements,
@@ -212,6 +221,7 @@ function loadState() {
     },
     codex: codex,
     tapBranch: (s.tapBranch === 'quick' || s.tapBranch === 'heavy') ? s.tapBranch : null,
+    meowOn: s.meowOn === 0 ? 0 : 1, // тумблер Мяу-зова: коты на поле (по умолчанию вкл)
     toppings: { seed: num(tp.seed, Math.floor(Math.random() * 997)), base: tpBase, uniq: tpUniq },
     dailyBossDate: typeof s.dailyBossDate === 'string' ? s.dailyBossDate : '',
     dailyBossMax: Math.max(0, Math.floor(num(s.dailyBossMax, 0))),
@@ -672,7 +682,7 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 @keyframes adpulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.25)}}
 #ad-toast{position:fixed;left:50%;bottom:18%;transform:translateX(-50%) translateY(8px);background:rgba(40,24,10,.92);color:#ffe9c9;border:1px solid #e8a13c;border-radius:12px;padding:8px 14px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:99;max-width:80vw;text-align:center}
 #ad-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-#shop-btn,#ad-btn,#pause-btn{background:rgba(255,233,201,.12);border:1px solid rgba(255,169,60,.7);border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px;color:#ffe9c9}
+#shop-btn,#ad-btn,#pause-btn,#meow-btn{background:rgba(255,233,201,.12);border:1px solid rgba(255,169,60,.7);border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px;color:#ffe9c9}
 #share-btn{background:rgba(52,199,89,.16);border:1px solid rgba(76,217,100,.8);border-radius:10px;font-size:20px;cursor:pointer;padding:2px 10px;color:#b9f6ca}
 #share-btn:active{transform:translateY(1px)}
 #field{position:relative;width:100%;flex:1;overflow:hidden}
@@ -789,8 +799,12 @@ h1{font-size:34px;color:#5b3a1e;line-height:1.2;margin-bottom:16px}
 .cat-unit.spawn-pop.mini{animation-name:miniPop}
 @keyframes miniPop{0%{transform:scale(.6)}60%{transform:scale(1.07)}100%{transform:scale(1)}}
 
+/* Подсказка стратегии в лавке */
+.shop-hint{color:#7a5230;font-size:13px;font-style:italic;margin:0 2px 12px;line-height:1.45}
+
 /* Уплотнение статусной строки */
 .hud-right{gap:6px}.hud-right button{padding:6px 10px}
+#meow-btn.off{opacity:.45;filter:saturate(.4)}
 
 /* Топпинги на пицце */
 #toppings{position:absolute;inset:0;pointer-events:none;z-index:3}
@@ -867,6 +881,7 @@ bind(el.btnShareMenu, 'click', openShare);
   el.btnAd = h('button', null, right); el.btnAd.id = 'ad-btn'; el.btnAd.textContent = '📺'; el.btnAd.title = 'Бонусы за рекламу';
   el.btnShop = h('button', null, right); el.btnShop.id = 'shop-btn'; el.btnShop.textContent = '🛒';
   el.btnShare = h('button', null, right); el.btnShare.id = 'share-btn'; el.btnShare.textContent = '📤'; el.btnShare.title = 'Поделиться';
+  el.btnMeow = h('button', null, right); el.btnMeow.id = 'meow-btn'; el.btnMeow.title = '🐾 Мяу-зов на поле: вкл/выкл';
   const field = h('div', null, gs); field.id = 'field'; el.field = field;
   el.pizza = h('div', null, field); el.pizza.id = 'pizza';
   el.pizzaEmoji = h('span', null, el.pizza); el.pizzaEmoji.textContent = '🍕';
@@ -903,6 +918,8 @@ bind(el.btnShareMenu, 'click', openShare);
   el.shopNote = h('div', 'shop-note hidden', panel);
   el.shopList = h('div', null, panel);
   el.branchCard = h('div', 'shop-item branch-card hidden', panel); // вилка стиля боя
+  el.shopHint = h('div', 'shop-hint', panel);
+  el.shopHint.textContent = '💡 Совет: в первую очередь качай Пушистобой, затем Тапок правосудия и Мышь-бухгалтера. Лосось ускоряет доход, Гость дня приносит сундук раз в день.';
   el.btnCloseShop = h('button', 'big-btn', panel); el.btnCloseShop.textContent = 'Продолжить';
   el.shopItems = {};
 
@@ -956,7 +973,25 @@ function fmtShort(n) {
   if (n < 1000000) return (n / 1000).toFixed(1).replace('.', ',').replace(',0', '') + 'К';
   return (n / 1000000).toFixed(2).replace('.', ',').replace(/,?0+$/, '') + 'М';
 }
+// ---------- Тумблер Мяу-зова ----------
+function toggleMeowOn() {
+  if (state.upgrades.meow < 1) { showBanner('🐾 Мяу-зов ещё не куплен — загляни в лавку.'); return; }
+  state.meowOn = state.meowOn ? 0 : 1;
+  saveState();
+  SFX.buy();
+  updateMeowBtn();
+  showBanner(state.meowOn ? '🐾 Мяу-зов: коты выходят на поле (со следующей волны)!' : '🐾 Мяу-зов: один кот в волне (со следующей).');
+}
+function updateMeowBtn() {
+  if (!el.btnMeow) return;
+  if (state.upgrades.meow < 1) { el.btnMeow.classList.add('hidden'); return; }
+  el.btnMeow.classList.remove('hidden');
+  const n = state.meowOn ? 1 + state.upgrades.meow : 1;
+  el.btnMeow.textContent = '🐾×' + n;
+  el.btnMeow.classList.toggle('off', !state.meowOn);
+}
 function updateUI() {
+  updateMeowBtn();
   el.coins.textContent = '💰 ' + fmtShort(state.coins);
   el.wave.textContent = 'Волна ' + game.wave;
   if (uiWaveShown !== game.wave) {
@@ -1006,6 +1041,7 @@ function pickCatType() {
 }
 
 function packSize() {
+  if (!state.upgrades.meow || !state.meowOn) return 1; // тумблер: 0 доп. котов или навык не куплен
   return 1 + state.upgrades.meow; // 1, 2 или 3
 }
 
@@ -1097,6 +1133,7 @@ function spawnPack() {
     const gp = pool.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0] : (points[0] || SPAWNS[0]);
     points.unshift(gp);
   }
+  if (types.length >= 3) state.stat.wave3++; // Мяудали: волна с тремя котами
   for (let i = 0; i < types.length; i++) {
     game.cats.push(makeCat(types[i], CAT_TYPES[types[i]], w, i === 0 ? 1 : 0.75, points[i]));
   }
@@ -1162,7 +1199,7 @@ function pizzaCrumbs() {
 }
 
 // ---------- Золотая пицца ----------
-// Раз в 3–5 минут по полю пробегает золотая пицца: успел тапнуть — получил монеты.
+// Раз в 40–80 секунд активного боя по полю пробегает золотая пицца: успел тапнуть — получил монеты.
 // После клика выбор: забрать сразу или посмотреть рекламу и забрать ×2.
 function scheduleGold() {
   game.goldTimer = CONFIG.goldMin + Math.random() * (CONFIG.goldMax - CONFIG.goldMin);
@@ -1195,6 +1232,7 @@ function goldenCaught() {
   if (!game.goldEl) return;
   try { game.goldEl.remove(); } catch (e) {}
   game.goldEl = null;
+  state.stat.goldCaught++; // Мяудали: ловец золотых пицц
   game.goldReward = Math.round((CONFIG.rewardBase + game.wave * CONFIG.rewardPerWave) * CONFIG.goldMult * rewardBoost(game.wave));
   el.goldText.textContent = 'Ты поймал золотую пиццу — она блестит и пахнет двойным сыром! Внутри ' + game.goldReward + ' 💰!';
   el.btnGoldTake.textContent = 'Забрать ' + game.goldReward + ' 💰';
@@ -1359,7 +1397,7 @@ function resultLocked() { return performance.now() < game.finaleLockUntil; }
 
 function endRun() {
   game.running = false;
-  scheduleGold(); // поражение — единственный момент полного сброса таймера золотой пиццы
+  // поражение больше НЕ сбрасывает таймер золотой пиццы — он живёт между забегами
   for (const c of game.cats) { try { c.el.style.opacity = '0'; } catch (e) {} }
   const reached = game.wave;
   const isNew = reached > state.bestWave;
@@ -1409,7 +1447,7 @@ function startRun(startWave) {
   game.guestPending = !state.dailyDone && state.dailyBossHp > 0;
   if (game.goldEl) { try { game.goldEl.remove(); } catch (e) {} game.goldEl = null; }
   game.goldReward = 0;
-  // Золотая пицца: таймер переживает забеги (лавка/меню — пауза), сброс только при поражении
+  // Золотая пицца: таймер тикает весь активный бой и переживает поражения (лавка/меню — пауза)
   if (state.goldRest > 0) { game.goldTimer = state.goldRest; state.goldRest = 0; }
   else if (game.goldTimer <= 0) scheduleGold();
   game.lastFrame = performance.now();
@@ -1500,9 +1538,9 @@ function refreshShop() {
     if (state.upgrades.tap >= 10 && !state.tapBranch) {
       el.branchCard.classList.remove('hidden');
       el.branchCard.innerHTML = '';
-      const bn = h('div', 'name', el.branchCard); bn.textContent = '⚔️ Выбери стиль боя — навсегда!';
+      const bn = h('div', 'name', el.branchCard); bn.textContent = '⚔️ Выбери стиль боя (сменить можно будет за монеты)';
       const bd = h('div', 'desc', el.branchCard);
-      bd.innerHTML = 'Пушистобой дорос до 10 уровня — время выбрать судьбу лапы:<br>💨 <b>Быстрые лапы</b> — 40% шанс второго удара тем же уроном (он тоже критует).<br>💥 <b>Тяжёлая лапа</b> — крит до 32% и ×3 вместо ×2.';
+      bd.innerHTML = 'Пушистобой дорос до 10 уровня — время выбрать судьбу лапы:<br>💨 <b>Быстрые лапы</b> — 40% шанс второго удара тем же уроном (второй удар критует как обычно).<br>💥 <b>Тяжёлая лапа</b> — крит до 32% и ×3 вместо ×2.<br>Стили взаимодополняющие: Быстрые сильнее до середины прокачки крита, Тяжёлая — после.';
       const wrap = h('div', 'branch-wrap', el.branchCard);
       const bq = h('button', 'buy-btn', wrap); bq.textContent = '💨 Быстрые лапы';
       const bh = h('button', 'buy-btn', wrap); bh.textContent = '💥 Тяжёлая лапа';
@@ -1514,7 +1552,14 @@ function refreshShop() {
       const bn2 = h('div', 'name', el.branchCard);
       bn2.textContent = '⚔️ Стиль боя: ' + (state.tapBranch === 'quick' ? '💨 Быстрые лапы' : '💥 Тяжёлая лапа');
       const bd2 = h('div', 'desc', el.branchCard);
-      bd2.textContent = state.tapBranch === 'quick' ? 'Два из пяти тапов бьют дважды, второй удар критует.' : 'Криты жирнее: шанс до 32%, урон ×3.';
+      bd2.textContent = state.tapBranch === 'quick' ? 'Каждый второй-третий тап бьёт дважды (40%). Второй удар может критовать.' : 'Криты жирнее: шанс до 32%, урон ×3.';
+      const other = state.tapBranch === 'quick' ? 'heavy' : 'quick';
+      const sc = branchSwitchCost();
+      const wrap2 = h('div', 'branch-wrap', el.branchCard);
+      const bs = h('button', 'buy-btn', wrap2);
+      bs.textContent = 'Сменить на ' + (other === 'quick' ? '💨 Быстрые лапы' : '💥 Тяжёлая лапа') + ' — ' + fmtShort(sc) + ' 💰';
+      bs.disabled = state.coins < sc;
+      bind(bs, 'click', () => switchBranch(other));
     } else {
       el.branchCard.classList.add('hidden');
     }
@@ -1579,6 +1624,21 @@ function doMeowReset() {
 function chooseBranch(br) {
   if (state.tapBranch || state.upgrades.tap < 10) return;
   state.tapBranch = br;
+  SFX.buy();
+  saveState();
+  refreshShop();
+}
+function branchSwitchCost() {
+  return Math.round(costOf(UPGRADES.tap, state.upgrades.tap) * (CONFIG.branchSwitchMult || 2));
+}
+function switchBranch(br) {
+  if (!state.tapBranch || state.upgrades.tap < 10 || br === state.tapBranch) return;
+  const c = branchSwitchCost();
+  if (state.coins < c) return;
+  state.coins -= c;
+  state.tapBranch = br;
+  state.stat.branchSwitches++; // Мяудали: смена амплуа
+  checkAchievements();
   SFX.buy();
   saveState();
   refreshShop();
@@ -1654,9 +1714,10 @@ function tick(ts) {
     }
   }
 
+  game.goldTimer -= dt;
+  if (game.goldTimer <= 0 && !game.goldEl) { spawnGold(); scheduleGold(); }
+
   if (game.catState === 'walking') {
-    game.goldTimer -= dt;
-    if (game.goldTimer <= 0 && !game.goldEl) { spawnGold(); scheduleGold(); }
     moveGold(dt);
     for (const c of game.cats) {
       if (c.hp <= 0) {
@@ -1891,6 +1952,7 @@ bind(el.btnPlay, 'click', () => startRun(1));
 bind(el.btnFastMenu, 'click', () => startRun(fastStartWave()));
 bind(el.btnMenu, 'click', () => { if (resultLocked()) return; showScreen('menu'); updateMenuButtons(); });
 bind(el.btnShop, 'click', openShop);
+bind(el.btnMeow, 'click', toggleMeowOn);
 bind(el.btnShare, 'click', openShare);
 bind(el.btnAd, 'click', openAds);
 bind(el.btnPause, 'click', openPause);
@@ -1901,14 +1963,16 @@ bind(el.btnOfflineTake, 'click', () => {
   const n = pendingOffline;
   pendingOffline = 0;
   hideOffline();
-  if (n > 0) { addCoins(n); saveState(); showBanner('🌀 +' + n + ' 💰 от мыши-бухгалтера'); }
+  state.stat.offlineTaken++; // Мяудали: ночная смена
+  if (n > 0) { addCoins(n); saveState(); const na = checkAchievements(); showBanner('🌀 +' + n + ' 💰 от мыши-бухгалтера' + achLines(na)); }
   updateMenuButtons(); updateUI();
 });
 bind(el.btnOfflineX3, 'click', () => watchAd(el.btnOfflineX3, () => {
   const n = pendingOffline * 2;
   pendingOffline = 0;
   hideOffline();
-  if (n > 0) { addCoins(n); saveState(); showBanner('📺 ×2 от мыши-бухгалтера! +' + n + ' 💰'); }
+  state.stat.offlineTaken++; // Мяудали: ночная смена
+  if (n > 0) { addCoins(n); saveState(); const na = checkAchievements(); showBanner('📺 ×2 от мыши-бухгалтера! +' + n + ' 💰' + achLines(na)); }
   updateMenuButtons(); updateUI();
 }));
 bind(el.btnGoldTake, 'click', () => {
